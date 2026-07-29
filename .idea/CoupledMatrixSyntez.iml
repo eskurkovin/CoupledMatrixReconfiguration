@@ -3,9 +3,9 @@
   <component name="NewModuleRootManager">
     <content url="file://$MODULE_DIR$">
       <excludeFolder url="file://$MODULE_DIR$/.venv" />
-      <excludeFolder url="file://$MODULE_DIR$/analythic" />
-      <excludeFolder url="file://$MODULE_DIR$/plot_frames" />
-      <excludeFolder url="file://$MODULE_DIR$/trash" />
+      <excludeFolder url="file://$MODULE_DIR$/Analythic" />
+      <excludeFolder url="file://$MODULE_DIR$/PlotFrames" />
+      <excludeFolder url="file://$MODULE_DIR$/Trash" />
     </content>
     <orderEntry type="jdk" jdkName="Python 3.14 (CoupledMatrixSyntez)" jdkType="Python SDK" />
     <orderEntry type="sourceFolder" forTests="false" />

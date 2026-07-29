@@ -1,8 +1,10 @@
 .venv/
+__pycache__/
 
-analythic/
-plot_frames/
-trash/
+Analythic/
+PlotFrames/
+Trash/
 
-.pdf
-.xml
+*.pdf
+*.xml
+*.pyc

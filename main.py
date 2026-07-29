@@ -1,9 +1,10 @@
+from Optimizers.IsospectralFlowOptimizer import IsospectralFlowOptimizer
+from config import *
 from CoupledMatrix import CoupledMatrix
 from MaskMatrix import MaskMatrix
 from transform_topology_gpu import transform_topology_gpu
-from trash.functions import *
 from topology_examples import topology_examples
-from IsospectralFlowOptimizer import IsospectralFlowOptimizer
+from Optimizers.IsospectralFlowOptimizer import IsospectralFlowOptimizer
 
 
 def main():

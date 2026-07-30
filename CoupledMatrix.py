@@ -2,7 +2,14 @@ from config import *
 
 
 class CoupledMatrix:
-    def __init__(self, file=False, order=8, matrix=None, is_M_ext=None):
+    def __init__(self,
+                 file=False,
+                 order=8,
+                 matrix=None,
+                 is_M_ext=None,
+                 delta=1e-10):
+
+        self.delta = delta
         #Проверяем, является ли первый аргумент массивом (вызов CoupledMatrix(np.ndarray))
         if isinstance(file, np.ndarray):
             matrix = file
@@ -97,7 +104,7 @@ class CoupledMatrix:
         red_end = '\033[0m'
 
         def print_format(x):
-            if abs(x) > DELTA:
+            if abs(x) > self.delta:
                 return f'{x:.{accuracy - 1}f}'
             else:
                 return '-'
@@ -296,11 +303,11 @@ class CoupledMatrix:
         print('Порядок: ', self.ORDER)
         print('q_s (связь с портом Source для каждого резонатора):')
         for i, val in enumerate(self.q_s):
-            if abs(val) > DELTA:
+            if abs(val) > self.delta:
                 print(f'  Резонатор {i+1}: {val:.3f}')
         print('q_l (связь с портом Load для каждого резонатора):')
         for i, val in enumerate(self.q_l):
-            if abs(val) > DELTA:
+            if abs(val) > self.delta:
                 print(f'  Резонатор {i+1}: {val:.3f}')
         self.line(self.ORDER)
         print('Матрица связей:')

@@ -7,6 +7,7 @@ import random as rd
 import numpy as np
 import pandas as pd
 from pathlib import Path
+import nevergrad as ng
 
 import matplotlib.pyplot as plt
 from matplotlib.animation import PillowWriter

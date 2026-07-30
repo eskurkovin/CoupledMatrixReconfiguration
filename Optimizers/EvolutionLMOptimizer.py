@@ -1,6 +1,6 @@
 from Optimizers.Optimizer import *
 
-
+# НЕ ДОДЕЛАННЫЙ, НЕ РАБОТАЕТ
 class EvolutionLMOptimizer(Optimizer):
     def __init__(self,
                  matrix: CoupledMatrix,
@@ -11,7 +11,7 @@ class EvolutionLMOptimizer(Optimizer):
                  plot: bool=False,
                  runs: int=10,
                  population_size: int=50,
-                 max_generations: int=100,
+                 max_generations: int=1,
                  F: float=0.5,
                  CR: float=0.9):
         super().__init__(
@@ -47,10 +47,23 @@ class EvolutionLMOptimizer(Optimizer):
             dtype=self.dtype
         )
 
-        errors = self._find_target_functions(population, I)
+        for generation in range(self.max_generations):
+            errors = self._find_target_functions(population, I)
+            pareto_mask = self._find_pareto_front(errors)
+
+            print(pareto_mask)
+
+
 
 
         return 0
+
+
+    def _mutate_population(self, population, errors):
+
+
+        return population.clone()
+
 
 
     def _find_target_functions(self, population, I):
@@ -69,7 +82,6 @@ class EvolutionLMOptimizer(Optimizer):
         M_forbidden = M * (1 - self.mask.M_ext_tensor)
         errors_topology = M_forbidden.square().sum(dim=(-2, -1))
 
-
         # Ошибки ортогональности
         errors_orthogonality = (
                 Q.transpose(-2, -1) @ Q - I
@@ -79,18 +91,23 @@ class EvolutionLMOptimizer(Optimizer):
             (errors_topology, errors_orthogonality),
             dim=-1,
         )
-        print(errors_tensor)
 
         return errors_tensor
 
 
-    def _find_pareto_front(self):
+    @torch.no_grad()
+    def _find_pareto_front(self, errors):
+        current_errors = errors[:, :, None, :]
+        candidate_errors = errors[:, None, :, :]
 
+        not_worse = (candidate_errors <= current_errors).all(dim=-1)
+        strictly_better = (candidate_errors < current_errors).any(dim=-1)
+        dominates = not_worse & strictly_better
 
-        return 0
+        dominated = dominates.any(dim=-1)
+        pareto_mask = ~dominated
 
-
-
+        return pareto_mask
 
 
     def _format_verbose_number(self, value):

@@ -7,7 +7,7 @@ class CoupledMatrix:
                  order=8,
                  matrix=None,
                  is_M_ext=None,
-                 delta=1e-10):
+                 delta=DELTA):
 
         self.delta = delta
         #Проверяем, является ли первый аргумент массивом (вызов CoupledMatrix(np.ndarray))
@@ -223,7 +223,7 @@ class CoupledMatrix:
             "Размер маски: {}, размер матрицы: {}".format(mask.M.shape, self.M_ext.shape))
 
         allowed_links = np.asarray(mask.M_ext, dtype=bool)
-        matrix_links = np.abs(self.M_ext) > DELTA
+        matrix_links = np.abs(self.M_ext) > self.delta
         forbidden_links = matrix_links & ~allowed_links
         #Жёлтый цвет - разрешённые маской связи, красный - недопустимые
         self.matrix_visualise(self.M_ext, red_mask=forbidden_links, yellow_mask=allowed_links)
@@ -256,13 +256,20 @@ class CoupledMatrix:
 
 
 
-    def s_parameters(self, number_of_frequencies=10000,
-                     f_0=DELTA, bw=1, f_min=-3, f_max=3, label='S-parameters',):
+    def s_parameters(self,
+                     number_of_frequencies=10000,
+                     f_0=0,
+                     bw=1,
+                     f_min=-3,
+                     f_max=3,
+                     label='S-parameters',):
 
         frequencies = np.linspace(f_min, f_max, number_of_frequencies)
 
+        f_0 = self.delta
+
         def db(x):
-            return 20 * np.log10(abs(x) + DELTA)
+            return 20 * np.log10(abs(x) + self.delta)
 
         def normalized(freq):
             return 1j * (f_0 / bw) * (freq / f_0 - f_0 / freq)

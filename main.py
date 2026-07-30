@@ -6,6 +6,7 @@ from topology_examples import topology_examples
 from Optimizers.IsospectralFlowOptimizer import IsospectralFlowOptimizer
 from Optimizers.EvolutionLMOptimizer import EvolutionLMOptimizer
 from Optimizers.NevergradOptimizer import NevergradOptimizer
+from Optimizers.LMOptimizer import LMOptimizer
 
 
 def time_counter(func):
@@ -20,17 +21,29 @@ def time_counter(func):
 
 @time_counter
 def main():
-	matrix = CoupledMatrix("coupledMatrixesFromCST/filter-8-izotov.txt")
-	mask = MaskMatrix(topology_examples["8"][0])
+	matrix = CoupledMatrix("coupledMatrixesFromCST/12-order.txt")
+	mask = MaskMatrix(topology_examples["12"][0])
 
 
-	result = NevergradOptimizer(
+	result = LMOptimizer(
 		matrix=matrix,
-		mask=mask
-	).optimize()
+		mask=mask,
+		device="cpu",
+		runs=100,
+		max_iterations=100,
+		verbose=False
+	).optimize_many()
 
-	result.matrix_object.check_mask(mask)
-	result.matrix_object.cut_mask(mask)
+
+	for i in range(len(result)):
+		result[i].matrix_object.check_mask(mask)
+		#result[i].matrix_object.s_parameters()
+
+	print(len(result))
+
+
+
+
 
 	#result.matrix_object.s_parameters()
 

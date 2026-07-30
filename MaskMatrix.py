@@ -72,7 +72,7 @@ class MaskMatrix(CoupledMatrix):
 
 
     def debug(self):
-        line(self.ORDER, style=2)
+        self.line(self.ORDER, style=2)
         print('Матрица маски:')
-        matrix_visualise(self.M_ext.astype(float), 1)
-        line(self.ORDER, style=2)
+        self.matrix_visualise(self.M_ext.astype(float), 1)
+        self.line(self.ORDER, style=2)

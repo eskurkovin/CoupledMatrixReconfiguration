@@ -1,5 +1,3 @@
-from dataclasses import dataclass
-
 from config import *
 from CoupledMatrix import CoupledMatrix
 from MaskMatrix import MaskMatrix
@@ -21,6 +19,10 @@ class Optimizer:
         self.dtype = dtype
         self.verbose = verbose
         self.plot = plot
+        self.number_of_parameters = self.order * (self.order - 1) // 2
+
+        self._validate_arguments()
+        self._validate_torch_settings()
 
         self.extended_order = matrix.ORDER + 2
         self.matrix.M_ext_tensor = self.matrix.M_ext_tensor.detach().clone().to(
@@ -31,9 +33,6 @@ class Optimizer:
             dtype=self.dtype,
             device=self.device,
         )
-
-        self._validate_arguments()
-        self._validate_torch_settings()
 
 
     @torch.no_grad()
@@ -51,6 +50,7 @@ class Optimizer:
         return result
 
 
+
     def _validate_torch_settings(self) -> None:
         if isinstance(self.device, str):
             self.device = torch.device(self.device)
@@ -58,7 +58,7 @@ class Optimizer:
         if not isinstance(self.device, torch.device):
             raise TypeError("Устройство должно быть экземпляром класса torch.device или str")
 
-        if self.dtype not in (torch.float16, torch.float32, torch.float64):
+        if self.dtype not in (str, torch.float16, torch.float32, torch.float64):
             raise TypeError("Тип данных должен быть экземпляром класса torch.dtype или str")
 
         if self.device.type == "mps":

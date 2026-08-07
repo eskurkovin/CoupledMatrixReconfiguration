@@ -1,3 +1,5 @@
+from dataclasses import dataclass
+
 from config import *
 from CoupledMatrix import CoupledMatrix
 from MaskMatrix import MaskMatrix
@@ -7,10 +9,10 @@ class Optimizer:
     def __init__(self,
                  matrix: CoupledMatrix,
                  mask: MaskMatrix,
-                 device: str | torch.device="cpu",
-                 dtype: torch.dtype=torch.float64,
-                 verbose: bool=False,
-                 plot: bool=False):
+                 device: str | torch.device = "cpu",
+                 dtype: torch.dtype = torch.float64,
+                 verbose: bool = False,
+                 plot: bool = False):
 
         self.matrix = matrix
         self.mask = mask
@@ -27,28 +29,12 @@ class Optimizer:
         self.extended_order = matrix.ORDER + 2
         self.matrix.M_ext_tensor = self.matrix.M_ext_tensor.detach().clone().to(
             dtype=self.dtype,
-            device=self.device,
+            device=self.device
         )
         self.mask.M_ext_tensor = self.mask.M_ext_tensor.detach().clone().to(
             dtype=self.dtype,
-            device=self.device,
+            device=self.device
         )
-
-
-    @torch.no_grad()
-    def optimize(self):
-        if self.verbose:
-            print("Оптимизатор не выбран. Это родительский объект")
-
-        result = OptimizerResult(
-            matrix_tensor=None,
-            matrix_object=None,
-            topology_error=None,
-            orthogonal_error=None
-        )
-
-        return result
-
 
 
     def _validate_torch_settings(self) -> None:
@@ -96,11 +82,14 @@ class Optimizer:
 # Любой оптимизатор передаёт решение как экземпляр данного класса
 @dataclass
 class OptimizerResult:
-    matrix_tensor: torch.Tensor | None
-    matrix_object: CoupledMatrix | None
-    topology_error: float | None
-    orthogonal_error: float| None
+    matrix_tensor: torch.Tensor | None = None
+    matrix_object: CoupledMatrix | None = None
+    topology_error: float | None = None
+    orthogonal_error: float| None = None
 
     def __str__(self):
         return f"OptimizerResult:\n"f"matrix_tensor: {self.matrix_tensor}\n"f"topology_error: {self.topology_error}\n"f"orthogonal_error: {self.orthogonal_error}"
+
+
+
 

@@ -1,7 +1,6 @@
 from config import *
 from CoupledMatrix import CoupledMatrix
 from MaskMatrix import MaskMatrix
-from transform_topology_gpu import transform_topology_gpu
 from topology_examples import topology_examples
 from Optimizers.IsospectralFlowOptimizer import IsospectralFlowOptimizer
 from Optimizers.EvolutionLMOptimizer import EvolutionLMOptimizer
@@ -19,24 +18,32 @@ def time_counter(func):
 	return wrapper
 
 
+
 @time_counter
 def main():
-	matrix = CoupledMatrix("coupledMatrixesFromCST/12-order.txt")
-	mask = MaskMatrix(topology_examples["12"][0])
+	matrix = CoupledMatrix("coupledMatrixesFromCST/12-order-2.txt")
+	mask = MaskMatrix(topology_examples["12"][1])
+	#matrix.s_parameters()
 
 
 	result = LMOptimizer(
 		matrix=matrix,
 		mask=mask,
 		device="cpu",
-		runs=100,
+		runs=200,
 		max_iterations=100,
-		verbose=False
-	).optimize_many()
+		verbose=True
+	).optimize_many(full_coincidences=False)
+
+	#print(result.matrix_tensor)
+
+	result[0].matrix_object.cut_mask(mask)
+	result[0].matrix_object.export_matrix()
 
 
 	for i in range(len(result)):
 		result[i].matrix_object.check_mask(mask)
+		result[i].matrix_object.cut_mask(mask)
 		#result[i].matrix_object.s_parameters()
 
 	print(len(result))

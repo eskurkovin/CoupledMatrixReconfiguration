@@ -16,7 +16,7 @@ from scipy.optimize import least_squares
 from datetime import datetime
 from concurrent.futures import ProcessPoolExecutor, as_completed
 
-from dataclasses import dataclass
+
 
 np.set_printoptions(precision=3, suppress=True, linewidth=100)
 torch.set_printoptions(precision=3, sci_mode=True, linewidth=1000)

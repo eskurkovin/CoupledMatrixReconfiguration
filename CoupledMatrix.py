@@ -3,11 +3,11 @@ from config import *
 
 class CoupledMatrix:
     def __init__(self,
-                 file=False,
-                 order=8,
-                 matrix=None,
-                 is_M_ext=None,
-                 delta=DELTA):
+                 file = False,
+                 order = 8,
+                 matrix = None,
+                 is_M_ext = None,
+                 delta = DELTA):
 
         self.delta = delta
         #Проверяем, является ли первый аргумент массивом (вызов CoupledMatrix(np.ndarray))
@@ -225,13 +225,13 @@ class CoupledMatrix:
         allowed_links = np.asarray(mask.M_ext, dtype=bool)
         matrix_links = np.abs(self.M_ext) > self.delta
         forbidden_links = matrix_links & ~allowed_links
-        #Жёлтый цвет - разрешённые маской связи, красный - недопустимые
+        # Жёлтый цвет - разрешённые маской связи, красный - недопустимые
         self.matrix_visualise(self.M_ext, red_mask=forbidden_links, yellow_mask=allowed_links)
         return not np.any(forbidden_links)
 
 
-    def export_matrix(self, directory=None, file=None):
-        #Создаём .txt файл с матрицей связи N+2 в директории directory
+    def export_matrix(self, file=None, directory="ExportedMatrixes"):
+        # Создаём .txt файл с матрицей связи N+2 в директории directory
         now_time = datetime.now()
         formatted_date = now_time.strftime("%d.%m.%Y %H-%M-%S")
         if file is None:

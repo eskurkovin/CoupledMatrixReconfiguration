@@ -2,7 +2,7 @@
 <project version="4">
   <component name="ProjectModuleManager">
     <modules>
-      <module fileurl="file://$PROJECT_DIR$/.idea/CoupledMatrixSyntez.iml" filepath="$PROJECT_DIR$/.idea/CoupledMatrixSyntez.iml" />
+      <module fileurl="file://$PROJECT_DIR$/.idea/CoupledMatrixReconfiguration.iml" filepath="$PROJECT_DIR$/.idea/CoupledMatrixReconfiguration.iml" />
     </modules>
   </component>
 </project>

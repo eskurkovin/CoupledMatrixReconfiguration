@@ -4,7 +4,7 @@ from CoupledMatrix import CoupledMatrix
 
 class MaskMatrix(CoupledMatrix):
     def __init__(self, argument):
-        super().__init__(file=None)
+        super().__init__(file = None)
         """
         Есть два способа задания маски.
         Первый - на вход подаётся массив кортежей, каждый кортеж - это связь между резонаторами. Например, ("S", 1) - связь между источником и первым резонатором, (2, 5) - связь между вторым и пятым резонаторами.

@@ -1,15 +1,14 @@
-from config import *
 from topology_examples import *
 from CoupledMatrix import CoupledMatrix
 from MaskMatrix import MaskMatrix
-from transform_topology import transform_topology
-from transform_topology_gpu import transform_topology_gpu
+from OldOptimizersFunctions.transform_topology import transform_topology
 
 
 reference_filter_6 = CoupledMatrix("coupledMatrixesFromCST/6-order.txt")
 reference_filter_8 = CoupledMatrix("coupledMatrixesFromCST/filter-8-izotov.txt")
 reference_filter_12 = CoupledMatrix("coupledMatrixesFromCST/12-order.txt")
 reference_filter_14 = CoupledMatrix("coupledMatrixesFromCST/14-order.txt")
+reference_filter_18 = CoupledMatrix("coupledMatrixesFromCST/18-order.txt")
 
 
 
@@ -22,7 +21,8 @@ def benchmark(reference_filter, topologies):
         mask = MaskMatrix(topology)
 
         start_time = time.perf_counter()
-        transform_topology(reference_filter, mask)
+        res = transform_topology(reference_filter, mask, verbose=True)
+        print(res)
         end_time = time.perf_counter()
 
         print(f"Топология {counter}/{len(topologies)} Время выполнения: {end_time - start_time} секунд")

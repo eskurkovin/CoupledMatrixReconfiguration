@@ -1,5 +1,4 @@
-from config import *
-from transform_topology import *
+from OldOptimizersFunctions.transform_topology import *
 
 
 def find_multiply_topologies(matrix,

@@ -1,11 +1,10 @@
 .venv/
 __pycache__/
 
-Analythic/
-PlotFrames/
-Trash/
-OldOptimizersFunctions/
+/Analythic/
+/PlotFrames/
+/Trash/
+/OldOptimizersFunctions/
+/ExportedMatrixes/
 
 *.pdf
-*.xml
-*.pyc

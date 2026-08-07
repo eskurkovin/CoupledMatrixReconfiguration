@@ -31,15 +31,14 @@ class MaskMatrix(CoupledMatrix):
         self.rewrite_matrix(self.M_ext)
 
 
-
-    def rewrite_matrix(self, matrix):
+    def rewrite_matrix(self, matrix) -> None:
         mask = np.copy(matrix)
         mask[abs(mask) > 0] = 1
         mask[abs(mask) <= 0] = 0
         super().rewrite_matrix(mask)
 
 
-    def create_mask(self):
+    def create_mask(self) -> np.ndarray:
         size = self.ORDER + 2
         mask = np.eye(size, dtype=int)
         #mask = np.zeros((size, size), dtype=int)
@@ -51,7 +50,7 @@ class MaskMatrix(CoupledMatrix):
 
 
     # Функция, находящая id элемента в матрице
-    def find_id(self, x):
+    def find_id(self, x) -> int:
         if x == "S":
             return 0
         elif x == "L":
@@ -60,7 +59,7 @@ class MaskMatrix(CoupledMatrix):
             return x  # резонаторы 1..N
 
 
-    def get_forbidden_links(self):
+    def get_forbidden_links(self) -> list:
         # Возвращает запрещённые связи без дублей: только верхний треугольник без диагонали.
         forbidden_links = []
         size = self.ORDER + 2
@@ -71,7 +70,7 @@ class MaskMatrix(CoupledMatrix):
         return forbidden_links
 
 
-    def debug(self):
+    def debug(self) -> None:
         self.line(self.ORDER, style=2)
         print('Матрица маски:')
         self.matrix_visualise(self.M_ext.astype(float), 1)

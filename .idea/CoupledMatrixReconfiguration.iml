@@ -6,6 +6,7 @@
       <excludeFolder url="file://$MODULE_DIR$/Analythic" />
       <excludeFolder url="file://$MODULE_DIR$/PlotFrames" />
       <excludeFolder url="file://$MODULE_DIR$/Trash" />
+      <excludeFolder url="file://$MODULE_DIR$/ExportedMatrixes" />
     </content>
     <orderEntry type="jdk" jdkName="~/PycharmProjects/CoupledMatrixReconfiguration/.venv" jdkType="Python SDK" />
     <orderEntry type="sourceFolder" forTests="false" />

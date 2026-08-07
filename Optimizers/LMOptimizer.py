@@ -139,7 +139,7 @@ class LMOptimizer(Optimizer):
 
         unique_indices = self._unique_indices(
             matrices,
-            compare_accuracy,
+            compare_accuracy
         )
         matrices = matrices[unique_indices]
         topology_errors = topology_errors[unique_indices]

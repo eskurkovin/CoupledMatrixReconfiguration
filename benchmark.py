@@ -4,11 +4,11 @@ from MaskMatrix import MaskMatrix
 from OldOptimizersFunctions.transform_topology import transform_topology
 
 
-reference_filter_6 = CoupledMatrix("coupledMatrixesFromCST/6-order.txt")
-reference_filter_8 = CoupledMatrix("coupledMatrixesFromCST/filter-8-izotov.txt")
-reference_filter_12 = CoupledMatrix("coupledMatrixesFromCST/12-order.txt")
-reference_filter_14 = CoupledMatrix("coupledMatrixesFromCST/14-order.txt")
-reference_filter_18 = CoupledMatrix("coupledMatrixesFromCST/18-order.txt")
+reference_filter_6 = CoupledMatrix("MatrixExamples/6-order.txt")
+reference_filter_8 = CoupledMatrix("MatrixExamples/filter-8-izotov.txt")
+reference_filter_12 = CoupledMatrix("MatrixExamples/12-order.txt")
+reference_filter_14 = CoupledMatrix("MatrixExamples/14-order.txt")
+reference_filter_18 = CoupledMatrix("MatrixExamples/18-order.txt")
 
 
 

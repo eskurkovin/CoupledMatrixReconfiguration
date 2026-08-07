@@ -8,3 +8,7 @@ __pycache__/
 /ExportedMatrixes/
 
 *.pdf
+
+/frames_to_animation.py
+/benchmark.py
+

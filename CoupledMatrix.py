@@ -79,7 +79,9 @@ class CoupledMatrix:
 
 
     # Читаем матрицу связи из файла
-    def read_matrix(self, file, type=True):
+    def read_matrix(self,
+                    file,
+                    type=True) -> tuple[np.ndarray, np.ndarray, np.ndarray] | np.ndarray:
         with open(file) as matrix:
             m = np.array([list(map(float, row.split(','))) for row in matrix.readlines()])
 
@@ -96,7 +98,11 @@ class CoupledMatrix:
                 return m
 
     # Красивый вывод матрицы через Pandas
-    def matrix_visualise(self, matrix, accuracy=5, red_mask=None, yellow_mask=None):
+    def matrix_visualise(self,
+                         matrix,
+                         accuracy=5,
+                         red_mask=None,
+                         yellow_mask=None) -> None:
         matrix = np.asarray(matrix)
         order = len(matrix[0]) - 2
         red_start = '\033[91m'
@@ -159,41 +165,41 @@ class CoupledMatrix:
         self.line(order)
 
 
-    def rewrite_matrix(self, matrix):
-        #Данный метод получает на вход матрицу связи N+2 и меняет все свои ключевые параметры из __init__
+    def rewrite_matrix(self, matrix) -> None:
+        # Данный метод получает на вход матрицу связи N+2 и меняет все свои ключевые параметры из __init__
         self.M_ext = np.copy(matrix)
         self.M_ext_tensor = torch.tensor(
             self.M_ext,
             dtype=DTYPE,
             device=DEVICE
         )
-        #q_s - вектор связей источника (S в строке 0) со всеми резонаторами (столбцы 1 до -1)
+        # q_s - вектор связей источника (S в строке 0) со всеми резонаторами (столбцы 1 до -1)
         self.q_s = self.M_ext[0, 1:-1]
-        #q_l - вектор связей нагрузки (L в столбце -1) со всеми резонаторами (строки 1 до -1)
+        # q_l - вектор связей нагрузки (L в столбце -1) со всеми резонаторами (строки 1 до -1)
         self.q_l = self.M_ext[1:-1, -1]
         self.ORDER = self.M_ext.shape[0] - 2
 
-        #Создаём матрицу без портов путём удаления первой и последней строк/колонок
+        # Создаём матрицу без портов путём удаления первой и последней строк/колонок
         self.M = np.copy(self.M_ext)
         self.M = np.delete(self.M, [0, -1], axis=1)
         self.M = np.delete(self.M, [0, -1], axis=0)
 
 
-    def add_link(self, i, j, arg=1):
+    def add_link(self, i, j, arg=1) -> None:
         #Меняем конкретный элемент матрицы связи и пересобираем её
         self.M_ext[i, j] = arg
         self.M_ext[j, i] = arg
         self.rewrite_matrix(self.M_ext)
 
 
-    def remove_link(self, i, j):
-        #Убираем связь, обнуляя элемент матрицы
+    def remove_link(self, i, j) -> None:
+        # Убираем связь, обнуляя элемент матрицы
         self.add_link(i, j, 0)
 
 
-    def cut_mask(self, mask):
-        #Вырезает из матрицы элементы, запрещённые маской
-        #Обнуляем все элементы, запрещённые маской, и перезаписываем матрицу
+    def cut_mask(self, mask) -> None:
+        # Вырезает из матрицы элементы, запрещённые маской
+        # Обнуляем все элементы, запрещённые маской, и перезаписываем матрицу
         if not hasattr(mask, 'M') or not hasattr(mask, 'ORDER'):
             raise TypeError("Аргумент должен быть объектом MaskMatrix")
 
@@ -209,7 +215,7 @@ class CoupledMatrix:
         self.rewrite_matrix(self.M_ext * allowed_links)
 
 
-    def check_mask(self, mask):
+    def check_mask(self, mask) -> bool:
         #Выводит матрицу связи: жёлтым допустимые связи, красным запрещённые ненулевые связи.
         if not hasattr(mask, 'M') or not hasattr(mask, 'ORDER'):
             raise TypeError("Аргумент должен быть объектом MaskMatrix")
@@ -230,7 +236,9 @@ class CoupledMatrix:
         return not np.any(forbidden_links)
 
 
-    def export_matrix(self, file=None, directory="ExportedMatrixes"):
+    def export_matrix(self,
+                      file=None,
+                      directory="ExportedMatrixes") -> str:
         # Создаём .txt файл с матрицей связи N+2 в директории directory
         now_time = datetime.now()
         formatted_date = now_time.strftime("%d.%m.%Y %H-%M-%S")
@@ -262,7 +270,7 @@ class CoupledMatrix:
                      bw=1,
                      f_min=-3,
                      f_max=3,
-                     label='S-parameters',):
+                     label='S-parameters') -> None:
 
         frequencies = np.linspace(f_min, f_max, number_of_frequencies)
 
@@ -304,7 +312,7 @@ class CoupledMatrix:
 
 
 
-    def debug(self):
+    def debug(self) -> None:
         self.line(self.ORDER, style=2)
         #print('FILTER DEBUG START')
         print('Порядок: ', self.ORDER)
@@ -324,7 +332,7 @@ class CoupledMatrix:
 
 
     # Разделитель вывода для дебага
-    def line(self, order, style=1):
+    def line(self, order, style=1) -> None:
         if style == 1:
             print('-' * order * 15)
         else:

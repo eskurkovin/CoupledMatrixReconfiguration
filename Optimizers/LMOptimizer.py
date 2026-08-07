@@ -1,0 +1,582 @@
+from Optimizers.Optimizer import *
+
+
+class LMOptimizer(Optimizer):
+    """
+    Батчевый multi-start Levenberg-Marquardt на ортогональной группе.
+
+    Каждый из ``runs`` запусков хранит собственную ортогональную матрицу Q.
+    LM ищет шаг только по независимым направлениям вращения:
+    order * (order - 1) // 2 параметров вместо order**2 элементов Q.
+    """
+
+    def __init__(
+        self,
+        matrix: CoupledMatrix,
+        mask: MaskMatrix,
+        device: str | torch.device = "cpu",
+        dtype: torch.dtype = torch.float64,
+        verbose: bool = False,
+        plot: bool = False,
+        runs: int = 100,
+        max_iterations: int = 100,
+        lambda0: float = 1e-2,
+        nu: float = 2.0,
+        target_error: float = 1e-12,
+        step_tolerance: float = 1e-10,
+        gradient_tolerance: float = 1e-10,
+    ):
+        super().__init__(
+            matrix=matrix,
+            mask=mask,
+            device=device,
+            dtype=dtype,
+            verbose=verbose,
+            plot=plot,
+        )
+
+        self.runs = runs
+        self.max_iterations = max_iterations
+        self.lambda0 = lambda0
+        self.nu = nu
+        self.target_error = target_error
+        self.step_tolerance = step_tolerance
+        self.gradient_tolerance = gradient_tolerance
+
+        self._validate_lm_arguments()
+
+
+    @torch.no_grad()
+    def optimize(self) -> OptimizerResult:
+        # Запускает весь батч ``runs`` и возвращает лучшее решение
+
+        if self.verbose:
+            print("Запущен оптимизатор LMOptimizer")
+            print(f"Размер пачки: {self.runs}, число итераций: {self.max_iterations}")
+
+
+        matrices, topology_errors, orthogonality_errors = self._run_lm()
+        best_index = torch.argmin(topology_errors)
+
+        return OptimizerResult(
+            matrix_tensor=matrices[best_index],
+            matrix_object=CoupledMatrix(matrices[best_index], is_M_ext=True),
+            topology_error=float(topology_errors[best_index]),
+            orthogonal_error=float(orthogonality_errors[best_index]),
+        )
+
+
+    @torch.no_grad()
+    def optimize_many(self,
+                      compare_accuracy: int = 2,
+                      full_coincidences: bool = False) -> list[OptimizerResult]:
+        """
+        Запускает один батч ``runs`` и возвращает валидные уникальные решения.
+
+        Поиск не повторяется в Python-цикле. Дубликаты сравниваются по
+        округлённым абсолютным значениям элементов матриц.
+
+        Параметр full_coincidences указывает, должны ли решения полностью соответствовать маске (т.е. иногда решением может считаться топология, в которой какие-то связи отсутствуют
+        """
+
+        if not isinstance(compare_accuracy, int) or compare_accuracy < 0:
+            raise ValueError(
+                "compare_accuracy должен быть неотрицательным целым числом"
+            )
+
+        matrices, topology_errors, orthogonality_errors = self._run_lm()
+
+        if full_coincidences:
+            off_diagonal = ~torch.eye(
+                self.extended_order,
+                dtype=torch.bool,
+                device=self.device,
+            )
+
+            required_links = (
+                self.mask.M_ext_tensor.bool() & off_diagonal
+            )
+
+            link_tolerance = 1e-2
+
+            is_full_coincidences = (
+                matrices[:, required_links].abs() > link_tolerance
+            ).all(dim=1)
+
+
+
+
+            valid = (
+                torch.isfinite(matrices).all(dim=(-2, -1))
+                & torch.isfinite(topology_errors)
+                & torch.isfinite(orthogonality_errors)
+                & (topology_errors <= self.target_error)
+                & is_full_coincidences
+                & (
+                    orthogonality_errors
+                    <= self._orthogonality_tolerance()
+                )
+            )
+
+        else:
+            valid = (
+                torch.isfinite(matrices).all(dim=(-2, -1))
+                & torch.isfinite(topology_errors)
+                & torch.isfinite(orthogonality_errors)
+                & (topology_errors <= self.target_error)
+                & (
+                    orthogonality_errors
+                    <= self._orthogonality_tolerance()
+                )
+            )
+
+        matrices = matrices[valid]
+        topology_errors = topology_errors[valid]
+        orthogonality_errors = orthogonality_errors[valid]
+
+        if matrices.shape[0] == 0:
+            return []
+
+        unique_indices = self._unique_indices(
+            matrices,
+            compare_accuracy,
+        )
+        matrices = matrices[unique_indices]
+        topology_errors = topology_errors[unique_indices]
+        orthogonality_errors = orthogonality_errors[unique_indices]
+
+        return [
+            OptimizerResult(
+                matrix_tensor=matrices[index].clone(),
+                matrix_object=CoupledMatrix(
+                    matrices[index],
+                    is_M_ext=True,
+                ),
+                topology_error=float(topology_errors[index]),
+                orthogonal_error=float(
+                    orthogonality_errors[index]
+                ),
+            )
+            for index in range(matrices.shape[0])
+            ]
+
+
+    def optimize_local(self):
+        """
+        У настройщика на столе фильтр
+
+        """
+        return 0
+
+
+
+    @torch.no_grad()
+    def _run_lm(self) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+        """
+        Выполняет LM одновременно для всех запусков.
+
+        В точке Q направление E_p задаёт Q(t) = Q exp(t E_p). Поэтому
+        производная M' = Q^T M Q равна M' E_p - E_p M'. Шаг обновляет Q
+        преобразованием Кэли, которое сохраняет ортогональность.
+        """
+
+        forbidden_rows, forbidden_cols = self._forbidden_indices()
+        center_basis, extended_basis = self._skew_bases()
+        center_eye = torch.eye(
+            self.order,
+            dtype=self.dtype,
+            device=self.device,
+        )
+        extended_eye = torch.eye(
+            self.extended_order,
+            dtype=self.dtype,
+            device=self.device,
+        )
+        parameters_eye = torch.eye(
+            self.number_of_parameters,
+            dtype=self.dtype,
+            device=self.device,
+        )
+
+        Q = self._random_orthogonal_Q()
+        best_Q = Q.clone()
+        best_loss = torch.full(
+            (self.runs,),
+            torch.inf,
+            dtype=self.dtype,
+            device=self.device,
+        )
+        damping = torch.full(
+            (self.runs,),
+            self.lambda0,
+            dtype=self.dtype,
+            device=self.device,
+        )
+        active = torch.ones(
+            self.runs,
+            dtype=torch.bool,
+            device=self.device,
+        )
+        step_limit = self.step_tolerance * (
+            np.sqrt(self.number_of_parameters)
+            + self.step_tolerance
+        )
+
+        for _ in range(self.max_iterations):
+            transformed, residual = self._transform_and_residual(
+                Q,
+                forbidden_rows,
+                forbidden_cols,
+            )
+            loss = residual.square().sum(dim=1)
+            jacobian = self._topology_jacobian(
+                transformed,
+                extended_basis,
+                forbidden_rows,
+                forbidden_cols,
+            )
+
+            finite = (
+                torch.isfinite(loss)
+                & torch.isfinite(residual).all(dim=1)
+                & torch.isfinite(jacobian).all(dim=(1, 2))
+            )
+            better = finite & (loss < best_loss)
+            best_loss = torch.where(better, loss, best_loss)
+            best_Q = torch.where(
+                better[:, None, None],
+                Q,
+                best_Q,
+            )
+
+            jacobian_t = jacobian.transpose(-2, -1)
+            gradient = (
+                jacobian_t @ residual.unsqueeze(-1)
+            ).squeeze(-1)
+            active &= (
+                finite
+                & (2 * loss > self.target_error)
+                & (
+                    torch.linalg.vector_norm(gradient, dim=1)
+                    > self.gradient_tolerance
+                )
+                & torch.isfinite(damping)
+            )
+
+            lhs = (
+                jacobian_t @ jacobian
+                + damping[:, None, None] * parameters_eye
+            )
+            rhs = -gradient
+            lhs = torch.where(
+                active[:, None, None],
+                lhs,
+                parameters_eye.expand(self.runs, -1, -1),
+            )
+            rhs = torch.where(
+                active[:, None],
+                rhs,
+                torch.zeros_like(rhs),
+            )
+
+            step, solve_info = torch.linalg.solve_ex(
+                lhs,
+                rhs.unsqueeze(-1),
+                check_errors=False,
+            )
+            step = step.squeeze(-1)
+            solve_ok = (
+                (solve_info == 0)
+                & torch.isfinite(step).all(dim=1)
+            )
+            step = torch.where(
+                (active & solve_ok)[:, None],
+                step,
+                torch.zeros_like(step),
+            )
+            attempted = (
+                active
+                & solve_ok
+                & (
+                    torch.linalg.vector_norm(step, dim=1)
+                    > step_limit
+                )
+            )
+
+            candidate_Q = self._cayley_update(
+                Q,
+                step,
+                center_basis,
+                center_eye,
+            )
+            _, candidate_residual = self._transform_and_residual(
+                candidate_Q,
+                forbidden_rows,
+                forbidden_cols,
+            )
+            candidate_loss = candidate_residual.square().sum(dim=1)
+            improved = (
+                attempted
+                & torch.isfinite(candidate_loss)
+                & (candidate_loss < loss)
+            )
+
+            better_candidate = improved & (
+                candidate_loss < best_loss
+            )
+            best_loss = torch.where(
+                better_candidate,
+                candidate_loss,
+                best_loss,
+            )
+            best_Q = torch.where(
+                better_candidate[:, None, None],
+                candidate_Q,
+                best_Q,
+            )
+            Q = torch.where(
+                improved[:, None, None],
+                candidate_Q,
+                Q,
+            )
+            damping = torch.where(
+                improved,
+                damping / self.nu,
+                torch.where(
+                    attempted,
+                    damping * self.nu,
+                    damping,
+                ),
+            )
+            active = attempted
+
+            """
+            На CPU ранняя остановка дешева. На GPU такая проверка
+            синхронизирует устройство, поэтому там выполняется фиксированный
+            max_iterations с занулёнными шагами неактивных запусков.
+            """
+            if self.device.type == "cpu" and not bool(active.any()):
+                break
+
+        transformed, _ = self._transform_and_residual(
+            best_Q,
+            forbidden_rows,
+            forbidden_cols,
+        )
+        topology_errors = (
+            transformed * (1 - self.mask.M_ext_tensor)
+        ).square().sum(dim=(-2, -1))
+        orthogonality_errors = (
+            best_Q.transpose(-2, -1) @ best_Q - extended_eye
+        ).square().sum(dim=(-2, -1))
+
+        if self.verbose:
+            valid = (
+                (topology_errors <= self.target_error)
+                & (
+                    orthogonality_errors
+                    <= self._orthogonality_tolerance()
+                )
+            ).sum().item()
+            print(f"LM: {valid}/{self.runs} валидных запусков")
+
+            if valid <= 0:
+                print("Не было найдено ни одного валидного решения")
+
+        return (
+            transformed.detach(),
+            topology_errors.detach(),
+            orthogonality_errors.detach(),
+        )
+
+
+    def _transform_and_residual(
+        self,
+        Q: torch.Tensor,
+        forbidden_rows: torch.Tensor,
+        forbidden_cols: torch.Tensor,
+    ) -> tuple[torch.Tensor, torch.Tensor]:
+        transformed = (
+            Q.transpose(-2, -1)
+            @ self.matrix.M_ext_tensor
+            @ Q
+        )
+        residual = transformed[
+            :,
+            forbidden_rows,
+            forbidden_cols,
+        ]
+        return transformed, residual
+
+
+    @staticmethod
+    def _topology_jacobian(
+        transformed: torch.Tensor,
+        basis: torch.Tensor,
+        forbidden_rows: torch.Tensor,
+        forbidden_cols: torch.Tensor,
+    ) -> torch.Tensor:
+        # Возвращает d(ME - EM) только для запрещённых связей.
+
+        return (
+            torch.einsum(
+                "rfk,pkf->rfp",
+                transformed[:, forbidden_rows, :],
+                basis[:, :, forbidden_cols],
+            )
+            - torch.einsum(
+                "pfk,rkf->rfp",
+                basis[:, forbidden_rows, :],
+                transformed[:, :, forbidden_cols],
+            )
+        )
+
+
+    def _cayley_update(
+        self,
+        Q: torch.Tensor,
+        step: torch.Tensor,
+        center_basis: torch.Tensor,
+        center_eye: torch.Tensor,
+    ) -> torch.Tensor:
+        skew_step = torch.einsum(
+            "rp,pij->rij",
+            step,
+            center_basis,
+        )
+        half_step = 0.5 * skew_step
+        rotation = torch.linalg.solve(
+            center_eye - half_step,
+            center_eye + half_step,
+        )
+        center = Q[:, 1:-1, 1:-1] @ rotation
+        return self._extend_Q(center)
+
+
+    def _random_orthogonal_Q(self) -> torch.Tensor:
+        center = torch.rand(
+            (self.runs, self.order, self.order),
+            dtype=self.dtype,
+            device=self.device,
+        ) * 2 - 1
+        center, _ = torch.linalg.qr(center)
+        return self._extend_Q(center)
+
+
+    def _skew_bases(self) -> tuple[torch.Tensor, torch.Tensor]:
+        rows, cols = torch.triu_indices(
+            self.order,
+            self.order,
+            offset=1,
+            device=self.device,
+        )
+        indices = torch.arange(
+            self.number_of_parameters,
+            device=self.device,
+        )
+        center_basis = torch.zeros(
+            (
+                self.number_of_parameters,
+                self.order,
+                self.order,
+            ),
+            dtype=self.dtype,
+            device=self.device,
+        )
+        center_basis[indices, rows, cols] = 1
+        center_basis[indices, cols, rows] = -1
+
+        extended_basis = torch.zeros(
+            (
+                self.number_of_parameters,
+                self.extended_order,
+                self.extended_order,
+            ),
+            dtype=self.dtype,
+            device=self.device,
+        )
+        extended_basis[:, 1:-1, 1:-1] = center_basis
+        return center_basis, extended_basis
+
+
+    def _forbidden_indices(self) -> tuple[torch.Tensor, torch.Tensor]:
+        pairs = torch.as_tensor(
+            self.mask.get_forbidden_links(),
+            dtype=torch.long,
+            device=self.device,
+        ).reshape(-1, 2)
+        return pairs[:, 0], pairs[:, 1]
+
+
+    def _extend_Q(self, center: torch.Tensor) -> torch.Tensor:
+        Q = torch.zeros(
+            (
+                center.shape[0],
+                self.extended_order,
+                self.extended_order,
+            ),
+            dtype=center.dtype,
+            device=center.device,
+        )
+        Q[:, 0, 0] = 1
+        Q[:, -1, -1] = 1
+        Q[:, 1:-1, 1:-1] = center
+        return Q
+
+
+    @staticmethod
+    def _unique_indices(
+        matrices: torch.Tensor,
+        compare_accuracy: int,
+    ) -> torch.Tensor:
+        keys = torch.round(
+            matrices,
+            decimals=compare_accuracy,
+        ).abs().flatten(start_dim=1)
+        _, inverse = torch.unique(
+            keys,
+            dim=0,
+            return_inverse=True,
+        )
+        order = torch.argsort(inverse, stable=True)
+        sorted_inverse = inverse[order]
+        first = torch.cat(
+            (
+                torch.ones(
+                    1,
+                    dtype=torch.bool,
+                    device=matrices.device,
+                ),
+                sorted_inverse[1:] != sorted_inverse[:-1],
+            )
+        )
+        return order[first]
+
+
+    def _orthogonality_tolerance(self) -> float:
+        eps = torch.finfo(self.dtype).eps
+        numerical_floor = (
+            100 * eps * eps * self.extended_order * self.extended_order
+        )
+        return max(self.target_error, numerical_floor)
+
+
+    def _validate_lm_arguments(self) -> None:
+        if self.dtype == torch.float16:
+            raise ValueError("LMOptimizer не поддерживает float16")
+        if not isinstance(self.runs, int) or self.runs <= 0:
+            raise ValueError("runs должен быть положительным целым числом")
+        if not isinstance(self.max_iterations, int) or self.max_iterations <= 0:
+            raise ValueError(
+                "max_iterations должен быть положительным целым числом"
+            )
+        if self.lambda0 <= 0:
+            raise ValueError("lambda0 должен быть больше нуля")
+        if self.nu <= 1:
+            raise ValueError("nu должен быть больше единицы")
+        if self.target_error < 0:
+            raise ValueError("target_error не может быть отрицательным")
+        if self.step_tolerance < 0:
+            raise ValueError("step_tolerance не может быть отрицательным")
+        if self.gradient_tolerance < 0:
+            raise ValueError("gradient_tolerance не может быть отрицательным")

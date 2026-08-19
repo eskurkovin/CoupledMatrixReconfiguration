@@ -1,65 +1,173 @@
-from topology_examples import *
 from CoupledMatrix import CoupledMatrix
 from MaskMatrix import MaskMatrix
-from OldOptimizersFunctions.transform_topology import transform_topology
+from Optimizers.LMOptimizer import LMOptimizer
+from topology_examples import *
+from topology_examples_generated import *
+
+
+"""
+Что должен показывать бенчмарк:
+
+График времени на поиск решения от числа итераций
+График времени на поиск решения от размера пачки
+
+График количества найденных уникальных решений от числа итераций
+График количества найденных уникальных решений от размера пачки
+
+И для каждого порядка такой график
+Внутри каждого порядка для нескольких разных топологий его построить
+
+--
+для высоких порядков сравнить скорости выполнения на cpu и gpu
+
+"""
 
 
 reference_filter_6 = CoupledMatrix("MatrixExamples/6-order.txt")
-reference_filter_8 = CoupledMatrix("MatrixExamples/filter-8-izotov.txt")
+reference_filter_8 = CoupledMatrix(
+    "MatrixExamples/filter-8-izotov.txt")
+reference_filter_10 = CoupledMatrix("MatrixExamples/10-order.txt")
 reference_filter_12 = CoupledMatrix("MatrixExamples/12-order.txt")
 reference_filter_14 = CoupledMatrix("MatrixExamples/14-order.txt")
+reference_filter_16 = CoupledMatrix("MatrixExamples/16-order.txt")
 reference_filter_18 = CoupledMatrix("MatrixExamples/18-order.txt")
 
+reference_matrixes = {
+    "6": reference_filter_6,
+    "8": reference_filter_8,
+    "10": reference_filter_10,
+    "12": reference_filter_12,
+    "14": reference_filter_14,
+    "16": reference_filter_16,
+    "18": reference_filter_18
+}
 
 
-def benchmark(reference_filter, topologies):
-    order = reference_filter.ORDER
-    print(f"Бенчмарк топологий {order} порядка: {len(topologies)} штук")
-    counter = 0
-    for topology in topologies:
-        counter += 1
-        mask = MaskMatrix(topology)
+def benchmark():
+    max_iterations = 150
+    max_batch = 150
+    number_of_points = max_iterations
 
-        start_time = time.perf_counter()
-        res = transform_topology(reference_filter, mask, verbose=True)
-        print(res)
-        end_time = time.perf_counter()
+    iteration_values = np.unique(
+        np.linspace(1, max_iterations, number_of_points).astype(int)
+    ).tolist()
+    batch_values = np.unique(
+        np.linspace(1, max_batch, number_of_points).astype(int)
+    ).tolist()
 
-        print(f"Топология {counter}/{len(topologies)} Время выполнения: {end_time - start_time} секунд")
+    now_time = datetime.now()
+    formatted_date = now_time.strftime("%d.%m.%Y %H-%M-%S")
+
+    for key, value in topology_examples_generated.items():
+        print(f"Обработка топологий {key} порядка")
+        count = 0
+        for mask in value:
+            count_unique_solutions_vs_iterations = []
+            time_unique_solutions_vs_iterations = []
+            count_unique_solutions_vs_batch = []
+            time_unique_solutions_vs_batch = []
+            count += 1
+            print(f"Топология {count}/{len(value)}")
+            matrix = reference_matrixes[key]
+            mask = MaskMatrix(mask)
+            order = int(key)
+
+            for param in iteration_values:
+                start_time_iter = time.perf_counter()
+                result_iter = LMOptimizer(
+                    matrix=matrix,
+                    mask=mask,
+                    device="cpu",
+                    runs=max_batch,
+                    max_iterations=param
+                ).optimize_many()
+                end_time_iter = time.perf_counter()
+
+                start_time_batch = time.perf_counter()
+                result_batch = LMOptimizer(
+                    matrix=matrix,
+                    mask=mask,
+                    device="cpu",
+                    runs=param,
+                    max_iterations=max_iterations
+                ).optimize_many()
+                end_time_batch = time.perf_counter()
+
+                count_unique_solutions_vs_iterations.append(len(result_iter))
+                count_unique_solutions_vs_batch.append(len(result_batch))
+
+                time_unique_solutions_vs_iterations.append(end_time_iter - start_time_iter)
+                time_unique_solutions_vs_batch.append(end_time_batch - start_time_batch)
 
 
-def multiply_transform(
-		matrix,
-		target_links):
 
-    #matrix.debug()
-    #matrix.s_parameters()
-    mask = MaskMatrix(target_links)
-    mask.debug()
-    start_time = time.perf_counter()
-    solutions = transform_topology_gpu(
-    	matrix,
-    	mask,
-    	runs=500,
-    	population_size=1000,
-    	max_generations=100,
-    	run_batch_size=32,
-    	compare_accuracy=1,
-    	verbose=True,
-    	device="mps",
-    	dtype=torch.float32,
-    	plot=False,
-    	plot_save=False)
-    print(len(solutions))
-    #for solution in solutions:
-    	#result_ = CoupledMatrix(solution, is_M_ext=True)
-    	#result_.cut_mask(mask)
-    	#result_.check_mask(mask)
-    	#result_.s_parameters()
-    end_time = time.perf_counter()
-    print(f"Время выполнения: {end_time - start_time:.2f} секунд")
-    return solutions
+            fig, axs = plt.subplots(2, 2, figsize=(10, 8))
+
+            axs[0, 0].plot(iteration_values, count_unique_solutions_vs_iterations)
+            axs[0, 0].set_xlabel("Итерации")
+            axs[0, 0].set_ylabel("Уникальные решения")
+
+            axs[0, 1].plot(batch_values, count_unique_solutions_vs_batch)
+            axs[0, 1].set_xlabel("Размер пачки")
+            axs[0, 1].set_ylabel("Уникальные решения")
+
+            axs[1, 0].plot(iteration_values, time_unique_solutions_vs_iterations)
+            axs[1, 0].set_xlabel("Итерации")
+            axs[1, 0].set_ylabel("Время на поиск уникальных решений (сек)")
+
+            axs[1, 1].plot(batch_values, time_unique_solutions_vs_batch)
+            axs[1, 1].set_xlabel("Размер пачки")
+            axs[1, 1].set_ylabel("Время на поиск уникальных решений (сек)")
+
+            for ax in axs.flatten():
+                ax.grid(True, linestyle=':')
+
+            plt.tight_layout()
+            #plt.show()
 
 
 
-benchmark(reference_filter_12, topology_examples["12"])
+            main_directory_path = Path(__file__).parent / "Benchmarks"
+            current_directory_path = main_directory_path / f"bm {formatted_date}"
+            current_directory_path.mkdir(parents=True, exist_ok=True)
+            txt_path = current_directory_path / f"data.txt"
+
+            plt.savefig(str(current_directory_path / f"{order}_order_{count}.png"))
+
+
+
+            with open(txt_path, "a") as f:
+                f.write(f"Топология {count}/{len(value)} {key} порядка\n")
+                f.write(f"Итерации: {iteration_values}\n")
+                f.write(f"Уникальные решения от числа итераций: {count_unique_solutions_vs_iterations}\n")
+                f.write(f"Время на поиск уникальных решений от числа итераций: {time_unique_solutions_vs_iterations}\n")
+                f.write(f"Размер пачки: {batch_values}\n")
+                f.write(f"Уникальные решения от размера пачки: {count_unique_solutions_vs_batch}\n")
+                f.write(f"Время на поиск уникальных решений от размера пачки: {time_unique_solutions_vs_batch}\n\n")
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+

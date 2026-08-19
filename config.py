@@ -7,7 +7,6 @@ import random as rd
 import numpy as np
 import pandas as pd
 from pathlib import Path
-import nevergrad as ng
 
 import matplotlib.pyplot as plt
 from matplotlib.animation import PillowWriter
@@ -15,7 +14,6 @@ from scipy.linalg import expm
 from scipy.optimize import least_squares
 from datetime import datetime
 from concurrent.futures import ProcessPoolExecutor, as_completed
-
 
 
 np.set_printoptions(precision=3, suppress=True, linewidth=100)

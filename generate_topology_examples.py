@@ -43,6 +43,7 @@ REFERENCE_MATRIX_FILES = {
     14: "MatrixExamples/14-order.txt",
     16: "MatrixExamples/16-order.txt",
     18: "MatrixExamples/18-order.txt",
+    20: "MatrixExamples/20-order.txt"
 }
 
 Node = int | str

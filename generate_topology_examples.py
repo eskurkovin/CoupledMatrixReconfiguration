@@ -26,8 +26,8 @@ import numpy as np
 
 # Main settings. Change EXAMPLES_PER_ORDER and run this file again when a
 # different number of examples is needed.
-ORDERS = (8, 10, 12, 14, 16, 18)
-EXAMPLES_PER_ORDER = 32
+ORDERS = (8, 10, 12, 14, 16, 18, 20)
+EXAMPLES_PER_ORDER = 50
 RANDOM_SEED = 20260817
 TARGET_ERROR = 1e-12
 MAX_ROTATIONS = 4

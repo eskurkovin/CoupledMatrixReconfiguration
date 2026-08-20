@@ -102,7 +102,7 @@ def benchmark():
                 result_iter = LMOptimizer(
                     matrix=matrix,
                     mask=mask,
-                    device="mps",
+                    device="cpu",
                     runs=max_batch,
                     max_iterations=iteration_param
                 ).optimize_many(
@@ -115,7 +115,7 @@ def benchmark():
                 result_batch = LMOptimizer(
                     matrix=matrix,
                     mask=mask,
-                    device="mps",
+                    device="cpu",
                     runs=batch_param,
                     max_iterations=max_iterations
                 ).optimize_many(

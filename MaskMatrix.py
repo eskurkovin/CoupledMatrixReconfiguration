@@ -37,6 +37,14 @@ class MaskMatrix(CoupledMatrix):
         mask[abs(mask) <= 0] = 0
         super().rewrite_matrix(mask)
 
+        # Пересобираем массив связей, чтобы он соответствовал новой маске
+        self.links = []
+        size = self.ORDER + 2
+        for i in range(size):
+            for j in range(i + 1, size):
+                if self.M_ext[i, j] == 1:
+                    self.links.append((self.find_name(i), self.find_name(j)))
+
 
     def create_mask(self) -> np.ndarray:
         size = self.ORDER + 2
@@ -57,6 +65,16 @@ class MaskMatrix(CoupledMatrix):
             return self.ORDER + 1
         else:
             return x  # резонаторы 1..N
+
+
+    # Функция, находящая название элемента по id
+    def find_name(self, x):
+        if x == 0:
+            return "S"
+        elif x == self.ORDER + 1:
+            return "L"
+        else:
+            return x
 
 
     def get_forbidden_links(self) -> list:

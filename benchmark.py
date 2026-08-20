@@ -43,6 +43,22 @@ reference_matrixes = {
 }
 
 
+def benchmark_test():
+    mask = MaskMatrix(topology_examples_generated["8"][7])
+
+
+    mask2 = MaskMatrix(topology_examples["8"][0])
+    mask.debug()
+    mask2.debug()
+    res = LMOptimizer(
+        matrix=reference_matrixes["8"],
+        mask=mask,
+        runs=150,
+        max_iterations=150
+    ).optimize_many()
+    res[0].matrix_object.debug()
+
+
 def benchmark():
     max_iterations = 150
     max_batch = 150

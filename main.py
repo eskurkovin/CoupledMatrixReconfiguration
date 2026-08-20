@@ -6,7 +6,7 @@ from Optimizers.IsospectralFlowOptimizer import IsospectralFlowOptimizer
 from Optimizers.EvolutionLMOptimizer import EvolutionLMOptimizer
 from Optimizers.NevergradOptimizer import NevergradOptimizer
 from Optimizers.LMOptimizer import LMOptimizer
-from benchmark import benchmark
+from benchmark import benchmark, benchmark_test
 
 
 def time_counter(func):
@@ -24,8 +24,8 @@ def main():
 	matrix = CoupledMatrix("MatrixExamples/10-order.txt")
 	mask = MaskMatrix(topology_examples["10"][1])
 	#matrix.s_parameters()
-
-	benchmark()
+	benchmark_test()
+	#benchmark()
 
 
 

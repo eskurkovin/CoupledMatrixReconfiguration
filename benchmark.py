@@ -55,13 +55,19 @@ def benchmark_test():
         mask=mask,
         runs=150,
         max_iterations=150
-    ).optimize_many()
+    ).optimize_many(
+        full_coincidences=True,
+        link_tolerance=GENERATION_LINK_TOLERANCE,
+    )
+    if not res:
+        print("LM не нашёл полного совпадения с топологией")
+        return
     res[0].matrix_object.debug()
 
 
 def benchmark():
-    max_iterations = 150
-    max_batch = 150
+    max_iterations = 1000
+    max_batch = 1000
     number_of_points = max_iterations
 
     iteration_values = np.unique(
@@ -88,25 +94,34 @@ def benchmark():
             mask = MaskMatrix(mask)
             order = int(key)
 
-            for param in iteration_values:
+            for iteration_param, batch_param in zip(
+                iteration_values,
+                batch_values,
+            ):
                 start_time_iter = time.perf_counter()
                 result_iter = LMOptimizer(
                     matrix=matrix,
                     mask=mask,
-                    device="cpu",
+                    device="mps",
                     runs=max_batch,
-                    max_iterations=param
-                ).optimize_many()
+                    max_iterations=iteration_param
+                ).optimize_many(
+                    full_coincidences=True,
+                    link_tolerance=GENERATION_LINK_TOLERANCE,
+                )
                 end_time_iter = time.perf_counter()
 
                 start_time_batch = time.perf_counter()
                 result_batch = LMOptimizer(
                     matrix=matrix,
                     mask=mask,
-                    device="cpu",
-                    runs=param,
+                    device="mps",
+                    runs=batch_param,
                     max_iterations=max_iterations
-                ).optimize_many()
+                ).optimize_many(
+                    full_coincidences=True,
+                    link_tolerance=GENERATION_LINK_TOLERANCE,
+                )
                 end_time_batch = time.perf_counter()
 
                 count_unique_solutions_vs_iterations.append(len(result_iter))
@@ -160,8 +175,6 @@ def benchmark():
                 f.write(f"Размер пачки: {batch_values}\n")
                 f.write(f"Уникальные решения от размера пачки: {count_unique_solutions_vs_batch}\n")
                 f.write(f"Время на поиск уникальных решений от размера пачки: {time_unique_solutions_vs_batch}\n\n")
-
-
 
 
 

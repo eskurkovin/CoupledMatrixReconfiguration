@@ -69,20 +69,38 @@ class LMOptimizer(Optimizer):
     @torch.no_grad()
     def optimize_many(self,
                       compare_accuracy: int = 2,
-                      full_coincidences: bool = False) -> list[OptimizerResult]:
+                      full_coincidences: bool = False,
+                      link_tolerance: float | None = None) -> list[OptimizerResult]:
         """
         Запускает один батч ``runs`` и возвращает валидные уникальные решения.
 
         Поиск не повторяется в Python-цикле. Дубликаты сравниваются по
         округлённым абсолютным значениям элементов матриц.
 
-        Параметр full_coincidences указывает, должны ли решения полностью соответствовать маске (т.е. иногда решением может считаться топология, в которой какие-то связи отсутствуют
+        Параметр full_coincidences указывает, должны ли решения полностью
+        соответствовать маске. link_tolerance задаёт минимальный модуль
+        обязательной связи; по умолчанию он согласован с target_error.
         """
 
         if not isinstance(compare_accuracy, int) or compare_accuracy < 0:
             raise ValueError(
                 "compare_accuracy должен быть неотрицательным целым числом"
             )
+        if not isinstance(full_coincidences, bool):
+            raise ValueError("full_coincidences должен быть bool")
+        if link_tolerance is None:
+            link_tolerance = self._default_link_tolerance()
+        elif (
+            isinstance(link_tolerance, bool)
+            or not isinstance(link_tolerance, (int, float))
+            or not np.isfinite(link_tolerance)
+            or link_tolerance < 0
+        ):
+            raise ValueError(
+                "link_tolerance должен быть конечным неотрицательным числом"
+            )
+        else:
+            link_tolerance = float(link_tolerance)
 
         matrices, topology_errors, orthogonality_errors = self._run_lm()
 
@@ -96,8 +114,6 @@ class LMOptimizer(Optimizer):
             required_links = (
                 self.mask.M_ext_tensor.bool() & off_diagonal
             )
-
-            link_tolerance = 1e-2
 
             is_full_coincidences = (
                 matrices[:, required_links].abs() > link_tolerance
@@ -559,6 +575,14 @@ class LMOptimizer(Optimizer):
             100 * eps * eps * self.extended_order * self.extended_order
         )
         return max(self.target_error, numerical_floor)
+
+
+    def _default_link_tolerance(self) -> float:
+        matrix_scale = max(1.0, float(np.abs(self.matrix.M_ext).max()))
+        numerical_floor = (
+            100 * torch.finfo(self.dtype).eps * matrix_scale
+        )
+        return max(float(np.sqrt(self.target_error)), numerical_floor)
 
 
     def _validate_lm_arguments(self) -> None:

@@ -24,8 +24,8 @@ def main():
 	matrix = CoupledMatrix("MatrixExamples/10-order.txt")
 	mask = MaskMatrix(topology_examples["10"][1])
 	#matrix.s_parameters()
-	benchmark_test()
-	#benchmark()
+	#benchmark_test()
+	benchmark()
 
 
 

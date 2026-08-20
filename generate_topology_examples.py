@@ -1,36 +1,54 @@
-"""Generate sparse target topologies for coupling-matrix reconfiguration.
+"""Generate numerically realizable coupling-matrix topologies.
 
-The resonators are placed on a folded (serpentine) rectangular path.  The
-mandatory path ``S-1-...-N-L`` is supplemented only with couplings between
-nearby cells of that layout.  This produces connected, sparse masks with a
-simple planar interpretation instead of arbitrary random graphs.
+Each topology is constructed from the reference matrix of the same order. A
+short sequence of Givens similarity transformations is applied to resonators
+2..N-1 while the source/load resonators stay fixed. Every rotation is chosen
+to eliminate an existing coupling. The topology is then read from the support
+of ``Q.T @ M_ext @ Q``.
 
-The generated masks are structurally plausible, but their realizability for a
-particular coupling matrix still has to be checked by the optimizer.
+This is stronger than checking that a random graph is connected or planar: the
+matrix produced during generation is a numerical witness that the topology is
+reachable from the reference filter by an orthogonal similarity transform.
 """
 
 from __future__ import annotations
 
 import argparse
+import math
 import random
 from collections import Counter
+from itertools import combinations
 from pathlib import Path
 from typing import Iterable, Sequence
 
+import numpy as np
 
-# Main settings.  Change EXAMPLES_PER_ORDER and run this file again when a
+
+# Main settings. Change EXAMPLES_PER_ORDER and run this file again when a
 # different number of examples is needed.
 ORDERS = (8, 10, 12, 14, 16, 18)
 EXAMPLES_PER_ORDER = 32
 RANDOM_SEED = 20260817
-MAX_LAYOUT_WIDTH = 7
-MAX_RESONATOR_DEGREE = 4
+TARGET_ERROR = 1e-12
+MAX_ROTATIONS = 4
+MAX_RESONATOR_DEGREE = 6
+MIN_ROTATION_ANGLE = 0.08
+MAX_ROTATION_ANGLE = math.pi / 2 - MIN_ROTATION_ANGLE
 OUTPUT_FILE = Path(__file__).with_name("topology_examples_generated.py")
+
+REFERENCE_MATRIX_FILES = {
+    8: "MatrixExamples/filter-8-izotov.txt",
+    10: "MatrixExamples/10-order.txt",
+    12: "MatrixExamples/12-order.txt",
+    14: "MatrixExamples/14-order.txt",
+    16: "MatrixExamples/16-order.txt",
+    18: "MatrixExamples/18-order.txt",
+}
 
 Node = int | str
 Link = tuple[Node, Node]
 Topology = list[Link]
-Point = tuple[int, int]
+Rotation = tuple[int, int, float]
 
 
 def _node_index(node: Node, order: int) -> int:
@@ -43,6 +61,14 @@ def _node_index(node: Node, order: int) -> int:
     return node
 
 
+def _node_name(index: int, order: int) -> Node:
+    if index == 0:
+        return "S"
+    if index == order + 1:
+        return "L"
+    return index
+
+
 def _normalize_link(link: Link, order: int) -> Link:
     a, b = link
     if _node_index(a, order) <= _node_index(b, order):
@@ -50,102 +76,78 @@ def _normalize_link(link: Link, order: int) -> Link:
     return b, a
 
 
-def _backbone(order: int) -> Topology:
+def _load_reference_matrix(order: int) -> np.ndarray:
+    relative_path = REFERENCE_MATRIX_FILES.get(order)
+    if relative_path is None:
+        available = ", ".join(map(str, sorted(REFERENCE_MATRIX_FILES)))
+        raise ValueError(
+            f"Для порядка {order} не задана опорная матрица. "
+            f"Доступные порядки: {available}"
+        )
+
+    path = Path(__file__).resolve().parent / relative_path
+    matrix = np.loadtxt(path, delimiter=",", dtype=np.float64)
+    expected_shape = (order + 2, order + 2)
+    if matrix.shape != expected_shape:
+        raise ValueError(
+            f"Матрица {path} имеет размер {matrix.shape}, "
+            f"ожидался {expected_shape}"
+        )
+    if not np.isfinite(matrix).all():
+        raise ValueError(f"Матрица {path} содержит NaN или inf")
+    if not np.allclose(matrix, matrix.T, atol=1e-13, rtol=0):
+        raise ValueError(f"Матрица {path} должна быть симметричной")
+    return matrix
+
+
+def _link_tolerance(matrix: np.ndarray) -> float:
+    scale = max(1.0, float(np.abs(matrix).max()))
+    numerical_floor = 100 * np.finfo(matrix.dtype).eps * scale
+    return max(math.sqrt(TARGET_ERROR), numerical_floor)
+
+
+def _support(matrix: np.ndarray, link_tolerance: float) -> np.ndarray:
+    support = np.abs(matrix) > link_tolerance
+    np.fill_diagonal(support, False)
+    return support
+
+
+def _topology_from_support(support: np.ndarray, order: int) -> Topology:
     return [
-        ("S", 1),
-        *((resonator, resonator + 1) for resonator in range(1, order)),
-        (order, "L"),
+        (_node_name(row, order), _node_name(column, order))
+        for row in range(order + 2)
+        for column in range(row + 1, order + 2)
+        if support[row, column]
     ]
 
 
-def _serpentine_positions(order: int, width: int) -> dict[int, Point]:
-    """Place 1..N along a continuous serpentine path on an integer grid."""
-    positions: dict[int, Point] = {}
-    for resonator in range(1, order + 1):
-        row, offset = divmod(resonator - 1, width)
-        column = offset if row % 2 == 0 else width - 1 - offset
-        positions[resonator] = column, row
-    return positions
+def _topology_mask(order: int, topology: Sequence[Link]) -> np.ndarray:
+    mask = np.eye(order + 2, dtype=bool)
+    for a, b in topology:
+        row = _node_index(a, order)
+        column = _node_index(b, order)
+        mask[row, column] = True
+        mask[column, row] = True
+    return mask
 
 
-def _nearby_cross_links(
+def _canonical_topology_key(
     order: int,
-    positions: dict[int, Point],
-) -> list[tuple[tuple[int, int], int]]:
-    """Return non-backbone links of grid distance 1 or sqrt(2)."""
-    candidates: list[tuple[tuple[int, int], int]] = []
-    for a in range(1, order + 1):
-        x_a, y_a = positions[a]
-        for b in range(a + 2, order + 1):
-            x_b, y_b = positions[b]
-            distance_squared = (x_a - x_b) ** 2 + (y_a - y_b) ** 2
-            if distance_squared in (1, 2):
-                candidates.append(((a, b), distance_squared))
-    return candidates
-
-
-def _orientation(a: Point, b: Point, c: Point) -> int:
-    return (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])
-
-
-def _strictly_crosses(
-    first: tuple[int, int],
-    second: tuple[int, int],
-    positions: dict[int, Point],
-) -> bool:
-    """Check for an interior crossing; touching at a resonator is allowed."""
-    if set(first) & set(second):
-        return False
-
-    a, b = (positions[node] for node in first)
-    c, d = (positions[node] for node in second)
-    return (
-        _orientation(a, b, c) * _orientation(a, b, d) < 0
-        and _orientation(c, d, a) * _orientation(c, d, b) < 0
+    topology: Sequence[Link],
+) -> tuple[tuple[int, int], ...]:
+    links = tuple(
+        sorted(
+            tuple(sorted((_node_index(a, order), _node_index(b, order))))
+            for a, b in topology
+        )
     )
-
-
-def _choose_cross_links(
-    *,
-    order: int,
-    positions: dict[int, Point],
-    count: int,
-    rng: random.Random,
-) -> list[tuple[int, int]] | None:
-    candidates = _nearby_cross_links(order, positions)
-
-    # Orthogonal neighbours are slightly preferred to diagonal ones.  The
-    # random part still supplies enough variety for dozens of unique masks.
-    ranked = sorted(
-        candidates,
-        key=lambda candidate: rng.random() + 0.25 * (candidate[1] - 1),
+    reflected = tuple(
+        sorted(
+            tuple(sorted((order + 1 - a, order + 1 - b)))
+            for a, b in links
+        )
     )
-
-    degrees = Counter({resonator: 2 for resonator in range(1, order + 1)})
-    chosen: list[tuple[int, int]] = []
-    for (a, b), _distance_squared in ranked:
-        if degrees[a] >= MAX_RESONATOR_DEGREE or degrees[b] >= MAX_RESONATOR_DEGREE:
-            continue
-        if any(_strictly_crosses((a, b), other, positions) for other in chosen):
-            continue
-
-        chosen.append((a, b))
-        degrees[a] += 1
-        degrees[b] += 1
-        if len(chosen) == count:
-            return sorted(chosen)
-
-    return None
-
-
-def _canonical_cross_link_key(order: int, topology: Sequence[Link]) -> tuple[tuple[int, int], ...]:
-    cross_links = sorted(
-        (int(a), int(b))
-        for a, b in topology
-        if isinstance(a, int) and isinstance(b, int) and abs(a - b) > 1
-    )
-    reflected = sorted((order + 1 - b, order + 1 - a) for a, b in cross_links)
-    return min(tuple(cross_links), tuple(reflected))
+    return min(links, reflected)
 
 
 def validate_topology(order: int, topology: Sequence[Link]) -> None:
@@ -157,10 +159,14 @@ def validate_topology(order: int, topology: Sequence[Link]) -> None:
     normalized_links: list[Link] = []
     for link in topology:
         if not isinstance(link, tuple) or len(link) != 2:
-            raise ValueError(f"Связь должна быть кортежем из двух вершин: {link!r}")
+            raise ValueError(
+                f"Связь должна быть кортежем из двух вершин: {link!r}"
+            )
         a, b = link
         if a not in allowed_nodes or b not in allowed_nodes:
-            raise ValueError(f"Связь содержит вершину вне порядка {order}: {link!r}")
+            raise ValueError(
+                f"Связь содержит вершину вне порядка {order}: {link!r}"
+            )
         if a == b:
             raise ValueError(f"Петля запрещена: {link!r}")
         normalized_links.append(_normalize_link(link, order))
@@ -168,13 +174,13 @@ def validate_topology(order: int, topology: Sequence[Link]) -> None:
     if len(normalized_links) != len(set(normalized_links)):
         raise ValueError("Топология содержит повторяющиеся неориентированные связи")
 
-    required_backbone = set(_backbone(order))
-    if not required_backbone.issubset(normalized_links):
-        raise ValueError("В топологии отсутствует часть тракта S-1-...-N-L")
-
-    port_links = [link for link in normalized_links if "S" in link or "L" in link]
+    port_links = [
+        link for link in normalized_links if "S" in link or "L" in link
+    ]
     if set(port_links) != {("S", 1), (order, "L")} or len(port_links) != 2:
-        raise ValueError("S и L должны иметь ровно по одной связи: S-1 и N-L")
+        raise ValueError(
+            "S и L должны иметь ровно по одной связи: S-1 и N-L"
+        )
 
     resonators = {
         node
@@ -186,8 +192,13 @@ def validate_topology(order: int, topology: Sequence[Link]) -> None:
         raise ValueError("Топология должна содержать все резонаторы 1..N")
 
     degrees = Counter(node for link in normalized_links for node in link)
-    if any(degrees[node] > MAX_RESONATOR_DEGREE for node in range(1, order + 1)):
-        raise ValueError(f"Степень резонатора превышает {MAX_RESONATOR_DEGREE}")
+    if any(
+        degrees[node] > MAX_RESONATOR_DEGREE
+        for node in range(1, order + 1)
+    ):
+        raise ValueError(
+            f"Степень резонатора превышает {MAX_RESONATOR_DEGREE}"
+        )
 
     adjacency: dict[Node, set[Node]] = {node: set() for node in allowed_nodes}
     for a, b in normalized_links:
@@ -206,36 +217,152 @@ def validate_topology(order: int, topology: Sequence[Link]) -> None:
         raise ValueError("Топология должна быть связной")
 
 
+def _normalize_rotation_angle(angle: float) -> float:
+    while angle > math.pi / 2:
+        angle -= math.pi
+    while angle <= -math.pi / 2:
+        angle += math.pi
+    return angle
+
+
+def _zeroing_rotations(
+    matrix: np.ndarray,
+    order: int,
+    link_tolerance: float,
+) -> list[Rotation]:
+    """Return rotations that zero one current resonator coupling."""
+    rotations: list[Rotation] = []
+
+    # Extended indices 2..N-1 correspond to resonators 2..N-1. Keeping
+    # resonators 1 and N fixed preserves the single S-1 and N-L port links.
+    for first, second in combinations(range(2, order), 2):
+        for neighbour in range(1, order + 1):
+            if neighbour in (first, second):
+                continue
+
+            first_value = float(matrix[first, neighbour])
+            second_value = float(matrix[second, neighbour])
+            if (
+                abs(first_value) <= link_tolerance
+                or abs(second_value) <= link_tolerance
+            ):
+                continue
+
+            angles = (
+                math.atan2(-first_value, second_value),
+                math.atan2(second_value, first_value),
+            )
+            for angle in angles:
+                angle = _normalize_rotation_angle(angle)
+                if MIN_ROTATION_ANGLE < abs(angle) < MAX_ROTATION_ANGLE:
+                    rotations.append((first, second, angle))
+
+    return rotations
+
+
+def _apply_rotation(
+    matrix: np.ndarray,
+    Q: np.ndarray,
+    rotation: Rotation,
+) -> tuple[np.ndarray, np.ndarray]:
+    first, second, angle = rotation
+    cosine = math.cos(angle)
+    sine = math.sin(angle)
+    givens = np.eye(matrix.shape[0], dtype=matrix.dtype)
+    givens[first, first] = cosine
+    givens[first, second] = -sine
+    givens[second, first] = sine
+    givens[second, second] = cosine
+    return givens.T @ matrix @ givens, Q @ givens
+
+
+def _witness_errors(
+    reference: np.ndarray,
+    transformed: np.ndarray,
+    Q: np.ndarray,
+    topology: Sequence[Link],
+    order: int,
+) -> tuple[float, float]:
+    reconstructed = Q.T @ reference @ Q
+    if not np.allclose(reconstructed, transformed, atol=1e-13, rtol=0):
+        raise RuntimeError("Нарушена последовательность similarity-преобразований")
+
+    allowed = _topology_mask(order, topology)
+    topology_error = float(np.square(reconstructed * ~allowed).sum())
+    orthogonality_error = float(
+        np.square(Q.T @ Q - np.eye(order + 2)).sum()
+    )
+    return topology_error, orthogonality_error
+
+
 def generate_topologies(order: int, count: int, seed: int) -> list[Topology]:
     if isinstance(order, bool) or not isinstance(order, int) or order < 4:
         raise ValueError("Порядок должен быть целым числом не меньше 4")
-    if count < 1:
-        raise ValueError("Число примеров должно быть положительным")
+    if isinstance(count, bool) or not isinstance(count, int) or count < 1:
+        raise ValueError("Число примеров должно быть положительным целым числом")
+
+    reference = _load_reference_matrix(order)
+    link_tolerance = _link_tolerance(reference)
+    reference_support = _support(reference, link_tolerance)
+    reference_links = int(np.triu(reference_support, k=1).sum())
+    reference_degree = max(
+        int(reference_support[node].sum())
+        for node in range(1, order + 1)
+    )
+    degree_limit = min(
+        MAX_RESONATOR_DEGREE,
+        max(4, reference_degree + 1),
+    )
+    link_limit = reference_links + max(4, order // 3)
 
     rng = random.Random(seed * 1_000 + order)
-    minimum_cross_links = max(2, order // 3)
-    maximum_cross_links = max(minimum_cross_links, order // 2)
-    maximum_width = min(MAX_LAYOUT_WIDTH, order - 1)
-    attempt_limit = max(10_000, count * 2_000)
-
+    attempt_limit = max(20_000, count * 5_000)
     topologies: list[Topology] = []
     seen: set[tuple[tuple[int, int], ...]] = set()
+
     for _attempt in range(attempt_limit):
-        width = rng.randint(2, maximum_width)
-        positions = _serpentine_positions(order, width)
-        cross_link_count = rng.randint(minimum_cross_links, maximum_cross_links)
-        cross_links = _choose_cross_links(
-            order=order,
-            positions=positions,
-            count=cross_link_count,
-            rng=rng,
-        )
-        if cross_links is None:
+        transformed = reference.copy()
+        Q = np.eye(order + 2, dtype=reference.dtype)
+
+        for _ in range(rng.randint(1, MAX_ROTATIONS)):
+            rotations = _zeroing_rotations(
+                transformed,
+                order,
+                link_tolerance,
+            )
+            if not rotations:
+                break
+            transformed, Q = _apply_rotation(
+                transformed,
+                Q,
+                rng.choice(rotations),
+            )
+
+        support = _support(transformed, link_tolerance)
+        topology = _topology_from_support(support, order)
+        if len(topology) > link_limit:
             continue
 
-        topology: Topology = [*_backbone(order), *cross_links]
-        validate_topology(order, topology)
-        key = _canonical_cross_link_key(order, topology)
+        degrees = support.sum(axis=1)
+        if any(degrees[node] > degree_limit for node in range(1, order + 1)):
+            continue
+
+        try:
+            validate_topology(order, topology)
+        except ValueError:
+            continue
+
+        topology_error, orthogonality_error = _witness_errors(
+            reference,
+            transformed,
+            Q,
+            topology,
+            order,
+        )
+        if topology_error > TARGET_ERROR or orthogonality_error > TARGET_ERROR:
+            continue
+
+        key = _canonical_topology_key(order, topology)
         if key in seen:
             continue
 
@@ -245,8 +372,9 @@ def generate_topologies(order: int, count: int, seed: int) -> list[Topology]:
             return topologies
 
     raise RuntimeError(
-        f"Не удалось получить {count} уникальных топологий порядка {order} "
-        f"за {attempt_limit} попыток. Уменьшите EXAMPLES_PER_ORDER."
+        f"Не удалось получить {count} уникальных реализуемых топологий "
+        f"порядка {order} за {attempt_limit} попыток. Уменьшите "
+        "EXAMPLES_PER_ORDER или ослабьте ограничения разреженности."
     )
 
 
@@ -269,7 +397,9 @@ def _format_node(node: Node) -> str:
 
 
 def _format_topology(topology: Sequence[Link]) -> str:
-    links = ", ".join(f"({_format_node(a)}, {_format_node(b)})" for a, b in topology)
+    links = ", ".join(
+        f"({_format_node(a)}, {_format_node(b)})" for a, b in topology
+    )
     return f"[{links}]"
 
 
@@ -280,18 +410,24 @@ def render_module(
     seed: int,
 ) -> str:
     lines = [
-        '"""Generated target topologies.  Rebuild with generate_topology_examples.py."""',
+        '"""Generated realizable topologies. Rebuild with generate_topology_examples.py."""',
         "",
-        "# This file is generated; change the settings in the generator instead.",
+        "# Every topology has a Q.T @ M_ext @ Q witness during generation.",
         f"GENERATION_SEED = {seed}",
         f"EXAMPLES_PER_ORDER = {examples_per_order}",
         f"ORDERS = {tuple(int(order) for order in dataset)}",
+        'GENERATION_METHOD = "orthogonal_similarity_givens"',
+        f"GENERATION_TARGET_ERROR = {TARGET_ERROR!r}",
+        f"GENERATION_LINK_TOLERANCE = {math.sqrt(TARGET_ERROR)!r}",
+        f"REFERENCE_MATRIX_FILES = {REFERENCE_MATRIX_FILES!r}",
         "",
         "topology_examples_generated = {",
     ]
     for order, topologies in dataset.items():
         lines.append(f'    "{order}": [')
-        lines.extend(f"        {_format_topology(topology)}," for topology in topologies)
+        lines.extend(
+            f"        {_format_topology(topology)}," for topology in topologies
+        )
         lines.append("    ],")
     lines.extend(["}", ""])
     return "\n".join(lines)
@@ -344,8 +480,8 @@ def main() -> None:
     )
     total = sum(len(topologies) for topologies in dataset.values())
     print(
-        f"Создано {total} топологий ({args.count} для каждого порядка) "
-        f"в {args.output}"
+        f"Создано {total} численно реализуемых топологий "
+        f"({args.count} для каждого порядка) в {args.output}"
     )
 
 

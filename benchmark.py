@@ -31,6 +31,7 @@ reference_filter_12 = CoupledMatrix("MatrixExamples/12-order.txt")
 reference_filter_14 = CoupledMatrix("MatrixExamples/14-order.txt")
 reference_filter_16 = CoupledMatrix("MatrixExamples/16-order.txt")
 reference_filter_18 = CoupledMatrix("MatrixExamples/18-order.txt")
+reference_filter_20 = CoupledMatrix("MatrixExamples/20-order.txt")
 
 reference_matrixes = {
     "6": reference_filter_6,
@@ -39,42 +40,21 @@ reference_matrixes = {
     "12": reference_filter_12,
     "14": reference_filter_14,
     "16": reference_filter_16,
-    "18": reference_filter_18
+    "18": reference_filter_18,
+    "20": reference_filter_20
 }
-
-
-def benchmark_test():
-    mask = MaskMatrix(topology_examples_generated["8"][7])
-
-
-    mask2 = MaskMatrix(topology_examples["8"][0])
-    mask.debug()
-    mask2.debug()
-    res = LMOptimizer(
-        matrix=reference_matrixes["8"],
-        mask=mask,
-        runs=150,
-        max_iterations=150
-    ).optimize_many(
-        full_coincidences=True,
-        link_tolerance=GENERATION_LINK_TOLERANCE,
-    )
-    if not res:
-        print("LM не нашёл полного совпадения с топологией")
-        return
-    res[0].matrix_object.debug()
 
 
 def benchmark():
     max_iterations = 1000
     max_batch = 1000
-    number_of_points = max_iterations
+    number_of_points = 500
 
     iteration_values = np.unique(
-        np.linspace(1, max_iterations, number_of_points).astype(int)
+        np.geomspace(1, max_iterations, number_of_points).astype(int)
     ).tolist()
     batch_values = np.unique(
-        np.linspace(1, max_batch, number_of_points).astype(int)
+        np.geomspace(1, max_batch, number_of_points).astype(int)
     ).tolist()
 
     now_time = datetime.now()

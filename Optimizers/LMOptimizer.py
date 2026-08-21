@@ -44,6 +44,31 @@ class LMOptimizer(Optimizer):
         self.gradient_tolerance = gradient_tolerance
 
         self._validate_lm_arguments()
+        self._correct_hyperparameters()
+
+
+    def _correct_hyperparameters(self):
+        # В зависимости от порядка фильтра решаем, сколько итераций необходимо потратить на оптимизацию
+        if self.order < 8 :
+            pass
+        elif self.order == 8:
+            pass
+        elif self.order == 10:
+            pass
+        elif self.order == 12:
+            pass
+        elif self.order == 14:
+            pass
+        elif self.order == 16:
+            pass
+        elif self.order == 18:
+            pass
+        elif self.order == 20:
+            pass
+        else:
+            pass
+
+        return 0
 
 
     @torch.no_grad()

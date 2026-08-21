@@ -1,0 +1,34 @@
+[project]
+name = "CoupledMatrixReconfiguration"
+version = "0.1.0"
+requires-python = ">=3.14"
+
+dependencies = [
+    "numpy",
+    "torch>=2.11.0",
+    "torchvision>=0.26.0",
+    "torchaudio>=2.11.0",
+    "pandas",
+    "matplotlib>=3.11.1",
+    "scipy>=1.18.0",
+    "nevergrad>=1.0.12",
+]
+
+[tool.uv]
+allow-insecure-host = ["edmwe.kirensky.ru"]
+environments = ["sys_platform == 'win32'"]
+
+[[tool.uv.index]]
+name = "edmwe"
+url = "https://edmwe.kirensky.ru/devpi/root/pypi/+simple/"
+default = true
+
+[[tool.uv.index]]
+name = "pytorch-cu126"
+url = "https://edmwe.kirensky.ru/devpi/root/torch-cu126/+simple/"
+explicit = true
+
+[tool.uv.sources]
+torch = { index = "pytorch-cu126" }
+torchvision = { index = "pytorch-cu126" }
+torchaudio = { index = "pytorch-cu126" }

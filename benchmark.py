@@ -1,3 +1,5 @@
+from dataclasses import dataclass
+
 from CoupledMatrix import CoupledMatrix
 from MaskMatrix import MaskMatrix
 from Optimizers.LMOptimizer import LMOptimizer
@@ -45,10 +47,10 @@ reference_matrixes = {
 }
 
 
-def benchmark():
+def benchmark(verbose=False):
     max_iterations = 1000
     max_batch = 1000
-    number_of_points = 500
+    number_of_points = 300
 
     iteration_values = np.unique(
         np.geomspace(1, max_iterations, number_of_points).astype(int)
@@ -110,7 +112,8 @@ def benchmark():
                 time_unique_solutions_vs_iterations.append(end_time_iter - start_time_iter)
                 time_unique_solutions_vs_batch.append(end_time_batch - start_time_batch)
 
-
+                if verbose:
+                    print(f"Итерация {iteration_param}/{EXAMPLES_PER_ORDER}, время {end_time_iter - start_time_iter}, {end_time_batch - start_time_batch}")
 
             fig, axs = plt.subplots(2, 2, figsize=(10, 8))
 
@@ -145,16 +148,57 @@ def benchmark():
 
             plt.savefig(str(current_directory_path / f"{order}_order_{count}.png"))
 
+            """
+            Структура записи прогона ОДНОЙ топологии в файл:
+            0 строчка: Топология {count}/{len(value)} {key} порядка
+            1 строчка: Итерационные значения [int, int, ..., int]
+            2 строчка: Значения размеров пачек [int, int, ..., int]
+            3 строчка: Уникальные решения от числа итераций [int, int, ..., int]
+            4 строчка: Уникальные решения от размера пачки
+            5 строчка: Время на поиск уникальных решений от числа итераций
+            6 строчка: Время на поиск уникальных решений от размера пачки
+            7 строчка: Пустая
+            """
 
+            result = BenchmarkResult(
+                order=order,
+                current_number=count,
+                numbers=len(value),
+                iteration_values=iteration_values,
+                batch_values=batch_values,
+                count_unique_solutions_vs_iterations=count_unique_solutions_vs_iterations,
+                count_unique_solutions_vs_batch=count_unique_solutions_vs_batch,
+                time_unique_solutions_vs_iterations=time_unique_solutions_vs_iterations,
+                time_unique_solutions_vs_batch=time_unique_solutions_vs_batch
+            )
 
             with open(txt_path, "a") as f:
-                f.write(f"Топология {count}/{len(value)} {key} порядка\n")
-                f.write(f"Итерации: {iteration_values}\n")
-                f.write(f"Уникальные решения от числа итераций: {count_unique_solutions_vs_iterations}\n")
-                f.write(f"Время на поиск уникальных решений от числа итераций: {time_unique_solutions_vs_iterations}\n")
-                f.write(f"Размер пачки: {batch_values}\n")
-                f.write(f"Уникальные решения от размера пачки: {count_unique_solutions_vs_batch}\n")
-                f.write(f"Время на поиск уникальных решений от размера пачки: {time_unique_solutions_vs_batch}\n\n")
+                f.write(str(result))
+
+
+@dataclass
+class BenchmarkResult:
+    order: int
+    current_number: int
+    numbers: int
+    iteration_values: list
+    batch_values: list
+    count_unique_solutions_vs_iterations: list
+    count_unique_solutions_vs_batch: list
+    time_unique_solutions_vs_iterations: list
+    time_unique_solutions_vs_batch: list
+
+    def __str__(self):
+        return (f"Топология {self.current_number}/{self.numbers} {self.order} порядка\n"
+                f"{self.iteration_values}\n"
+                f"{self.batch_values}\n"
+                f"{self.count_unique_solutions_vs_iterations}\n"
+                f"{self.count_unique_solutions_vs_batch}\n"
+                f"{self.time_unique_solutions_vs_iterations}\n"
+                f"{self.time_unique_solutions_vs_batch}\n\n")
+
+    def approximate(self):
+        pass
 
 
 
@@ -162,21 +206,5 @@ def benchmark():
 
 
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-maRvek-jerdek-tyvji5
 
 

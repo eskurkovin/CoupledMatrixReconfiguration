@@ -148,18 +148,6 @@ def benchmark(verbose=False):
 
             plt.savefig(str(current_directory_path / f"{order}_order_{count}.png"))
 
-            """
-            Структура записи прогона ОДНОЙ топологии в файл:
-            0 строчка: Топология {count}/{len(value)} {key} порядка
-            1 строчка: Итерационные значения [int, int, ..., int]
-            2 строчка: Значения размеров пачек [int, int, ..., int]
-            3 строчка: Уникальные решения от числа итераций [int, int, ..., int]
-            4 строчка: Уникальные решения от размера пачки
-            5 строчка: Время на поиск уникальных решений от числа итераций
-            6 строчка: Время на поиск уникальных решений от размера пачки
-            7 строчка: Пустая
-            """
-
             result = BenchmarkResult(
                 order=order,
                 current_number=count,
@@ -175,6 +163,56 @@ def benchmark(verbose=False):
             with open(txt_path, "a") as f:
                 f.write(str(result))
 
+
+def read_benchmark_results(file_path):
+    results = []
+    with open(file_path, "r") as f:
+        lines = f.readlines()
+
+    i = 0
+    while i < len(lines):
+        if lines[i].startswith("Топология"):
+            order_info = lines[i].strip().split()
+            order = int(order_info[-2])
+            current_number, numbers = map(int, order_info[1].split("/"))
+            iteration_values = eval(lines[i + 1].strip())
+            batch_values = eval(lines[i + 2].strip())
+            count_unique_solutions_vs_iterations = eval(lines[i + 3].strip())
+            count_unique_solutions_vs_batch = eval(lines[i + 4].strip())
+            time_unique_solutions_vs_iterations = eval(lines[i + 5].strip())
+            time_unique_solutions_vs_batch = eval(lines[i + 6].strip())
+
+            result = BenchmarkResult(
+                order=order,
+                current_number=current_number,
+                numbers=numbers,
+                iteration_values=iteration_values,
+                batch_values=batch_values,
+                count_unique_solutions_vs_iterations=count_unique_solutions_vs_iterations,
+                count_unique_solutions_vs_batch=count_unique_solutions_vs_batch,
+                time_unique_solutions_vs_iterations=time_unique_solutions_vs_iterations,
+                time_unique_solutions_vs_batch=time_unique_solutions_vs_batch
+            )
+            results.append(result)
+            i += 8  # Move to the next block
+        else:
+            i += 1
+
+    return results
+
+
+
+"""
+Структура записи прогона ОДНОЙ топологии в файл:
+0 строчка: Топология {count}/{len(value)} {key} порядка
+1 строчка: Итерационные значения [int, int, ..., int]
+2 строчка: Значения размеров пачек [int, int, ..., int]
+3 строчка: Уникальные решения от числа итераций [int, int, ..., int]
+4 строчка: Уникальные решения от размера пачки
+5 строчка: Время на поиск уникальных решений от числа итераций
+6 строчка: Время на поиск уникальных решений от размера пачки
+7 строчка: Пустая
+"""
 
 @dataclass
 class BenchmarkResult:
@@ -199,12 +237,4 @@ class BenchmarkResult:
 
     def approximate(self):
         pass
-
-
-
-
-
-
-
-
 

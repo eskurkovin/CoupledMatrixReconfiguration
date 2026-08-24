@@ -26,8 +26,8 @@ import numpy as np
 
 # Main settings. Change EXAMPLES_PER_ORDER and run this file again when a
 # different number of examples is needed.
-ORDERS = (8, 10, 12, 14, 16, 18, 20)
-EXAMPLES_PER_ORDER = 50
+ORDERS = (12, 14, 16, 18, 20)
+EXAMPLES_PER_ORDER = 10
 RANDOM_SEED = 20260817
 TARGET_ERROR = 1e-12
 MAX_ROTATIONS = 4
@@ -37,8 +37,8 @@ MAX_ROTATION_ANGLE = math.pi / 2 - MIN_ROTATION_ANGLE
 OUTPUT_FILE = Path(__file__).with_name("topology_examples_generated.py")
 
 REFERENCE_MATRIX_FILES = {
-    8: "MatrixExamples/filter-8-izotov.txt",
-    10: "MatrixExamples/10-order.txt",
+    #8: "MatrixExamples/filter-8-izotov.txt",
+    #10: "MatrixExamples/10-order.txt",
     12: "MatrixExamples/12-order.txt",
     14: "MatrixExamples/14-order.txt",
     16: "MatrixExamples/16-order.txt",

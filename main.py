@@ -25,7 +25,7 @@ def main():
 	mask = MaskMatrix(topology_examples["10"][1])
 	#matrix.s_parameters()
 	#benchmark_test()
-	benchmark(verbose=False)
+	benchmark(verbose=True)
 
 
 

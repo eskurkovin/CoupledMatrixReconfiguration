@@ -47,7 +47,7 @@ reference_matrixes = {
 }
 
 
-def benchmark(verbose=False):
+def benchmark(device="cpu", verbose=False):
     max_iterations = 1000
     max_batch = 1000
     number_of_points = 300
@@ -75,6 +75,7 @@ def benchmark(verbose=False):
             matrix = reference_matrixes[key]
             mask = MaskMatrix(mask)
             order = int(key)
+            start_time = time.perf_counter()
 
             for iteration_param, batch_param in zip(
                 iteration_values,
@@ -84,7 +85,7 @@ def benchmark(verbose=False):
                 result_iter = LMOptimizer(
                     matrix=matrix,
                     mask=mask,
-                    device="cpu",
+                    device=device,
                     runs=max_batch,
                     max_iterations=iteration_param
                 ).optimize_many(
@@ -97,7 +98,7 @@ def benchmark(verbose=False):
                 result_batch = LMOptimizer(
                     matrix=matrix,
                     mask=mask,
-                    device="cpu",
+                    device=device,
                     runs=batch_param,
                     max_iterations=max_iterations
                 ).optimize_many(
@@ -112,8 +113,8 @@ def benchmark(verbose=False):
                 time_unique_solutions_vs_iterations.append(end_time_iter - start_time_iter)
                 time_unique_solutions_vs_batch.append(end_time_batch - start_time_batch)
 
-                if verbose:
-                    print(f"Итерация {iteration_param}/{EXAMPLES_PER_ORDER}, время {end_time_iter - start_time_iter}, {end_time_batch - start_time_batch}")
+            if verbose:
+                print(f"Время на обработку топологии {count}/{len(value)}: {time.perf_counter() - start_time}")
 
             fig, axs = plt.subplots(2, 2, figsize=(10, 8))
 
@@ -165,6 +166,7 @@ def benchmark(verbose=False):
 
 
 def read_benchmark_results(file_path):
+    # Читаем с файла и возвращаем список объектов BenchmarkResult
     results = []
     with open(file_path, "r") as f:
         lines = f.readlines()
@@ -236,5 +238,22 @@ class BenchmarkResult:
                 f"{self.time_unique_solutions_vs_batch}\n\n")
 
     def approximate(self):
+        # Нужно посчитать, какой процент топологий имеет конечное число решений, а какой бесконечное
+
+        self._approximate_solution_iterations()
+        self._approximate_solution_batch()
+        self._approximate_time_iterations()
+        self._approximate_time_batch()
+
+    def _approximate_solution_iterations(self):
+        pass
+
+    def _approximate_solution_batch(self):
+        pass
+
+    def _approximate_time_iterations(self):
+        pass
+
+    def _approximate_time_batch(self):
         pass
 

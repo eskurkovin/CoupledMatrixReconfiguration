@@ -4,7 +4,10 @@ from CoupledMatrix import CoupledMatrix
 from MaskMatrix import MaskMatrix
 from Optimizers.LMOptimizer import LMOptimizer
 from topology_examples import *
-from topology_examples_generated import *
+from generate_topology_examples import (
+    GENERATION_LINK_TOLERANCE,
+    generate_dataset as generate_topology_dataset,
+)
 
 
 """
@@ -21,6 +24,8 @@ from topology_examples_generated import *
 
 --
 для высоких порядков сравнить скорости выполнения на cpu и gpu
+
+Нужно доказать, что LMOptimizer работает быстрее, чем IsospectralFlowOptimizer и NevegradOptimizer, и что он находит больше уникальных решений за меньшее время
 
 """
 
@@ -47,161 +52,188 @@ reference_matrixes = {
 }
 
 
-def benchmark(device="cpu", verbose=False):
-    max_iterations = 1000
-    max_batch = 1000
-    number_of_points = 300
+class BenchmarkRun:
+    def __init__(self,
+        optimizer_class=LMOptimizer,
+        device="cpu",
+        seed=20260817,
+        orders=(12, 14, 16, 18, 20),
+        examples_per_order=10
+        ):
 
-    iteration_values = np.unique(
-        np.geomspace(1, max_iterations, number_of_points).astype(int)
-    ).tolist()
-    batch_values = np.unique(
-        np.geomspace(1, max_batch, number_of_points).astype(int)
-    ).tolist()
-
-    now_time = datetime.now()
-    formatted_date = now_time.strftime("%d.%m.%Y %H-%M-%S")
-
-    for key, value in topology_examples_generated.items():
-        print(f"Обработка топологий {key} порядка")
-        count = 0
-        for mask in value:
-            count_unique_solutions_vs_iterations = []
-            time_unique_solutions_vs_iterations = []
-            count_unique_solutions_vs_batch = []
-            time_unique_solutions_vs_batch = []
-            count += 1
-            print(f"Топология {count}/{len(value)}")
-            matrix = reference_matrixes[key]
-            mask = MaskMatrix(mask)
-            order = int(key)
-            start_time = time.perf_counter()
-
-            for iteration_param, batch_param in zip(
-                iteration_values,
-                batch_values,
-            ):
-                start_time_iter = time.perf_counter()
-                result_iter = LMOptimizer(
-                    matrix=matrix,
-                    mask=mask,
-                    device=device,
-                    runs=max_batch,
-                    max_iterations=iteration_param
-                ).optimize_many(
-                    full_coincidences=True,
-                    link_tolerance=GENERATION_LINK_TOLERANCE,
-                )
-                end_time_iter = time.perf_counter()
-
-                start_time_batch = time.perf_counter()
-                result_batch = LMOptimizer(
-                    matrix=matrix,
-                    mask=mask,
-                    device=device,
-                    runs=batch_param,
-                    max_iterations=max_iterations
-                ).optimize_many(
-                    full_coincidences=True,
-                    link_tolerance=GENERATION_LINK_TOLERANCE,
-                )
-                end_time_batch = time.perf_counter()
-
-                count_unique_solutions_vs_iterations.append(len(result_iter))
-                count_unique_solutions_vs_batch.append(len(result_batch))
-
-                time_unique_solutions_vs_iterations.append(end_time_iter - start_time_iter)
-                time_unique_solutions_vs_batch.append(end_time_batch - start_time_batch)
-
-            if verbose:
-                print(f"Время на обработку топологии {count}/{len(value)}: {time.perf_counter() - start_time}")
-
-            fig, axs = plt.subplots(2, 2, figsize=(10, 8))
-
-            axs[0, 0].plot(iteration_values, count_unique_solutions_vs_iterations)
-            axs[0, 0].set_xlabel("Итерации")
-            axs[0, 0].set_ylabel("Уникальные решения")
-
-            axs[0, 1].plot(batch_values, count_unique_solutions_vs_batch)
-            axs[0, 1].set_xlabel("Размер пачки")
-            axs[0, 1].set_ylabel("Уникальные решения")
-
-            axs[1, 0].plot(iteration_values, time_unique_solutions_vs_iterations)
-            axs[1, 0].set_xlabel("Итерации")
-            axs[1, 0].set_ylabel("Время на поиск уникальных решений (сек)")
-
-            axs[1, 1].plot(batch_values, time_unique_solutions_vs_batch)
-            axs[1, 1].set_xlabel("Размер пачки")
-            axs[1, 1].set_ylabel("Время на поиск уникальных решений (сек)")
-
-            for ax in axs.flatten():
-                ax.grid(True, linestyle=':')
-
-            plt.tight_layout()
-            #plt.show()
-
-
-
-            main_directory_path = Path(__file__).parent / "Benchmarks"
-            current_directory_path = main_directory_path / f"bm {formatted_date}"
-            current_directory_path.mkdir(parents=True, exist_ok=True)
-            txt_path = current_directory_path / f"data.txt"
-
-            plt.savefig(str(current_directory_path / f"{order}_order_{count}.png"))
-
-            result = BenchmarkResult(
-                order=order,
-                current_number=count,
-                numbers=len(value),
-                iteration_values=iteration_values,
-                batch_values=batch_values,
-                count_unique_solutions_vs_iterations=count_unique_solutions_vs_iterations,
-                count_unique_solutions_vs_batch=count_unique_solutions_vs_batch,
-                time_unique_solutions_vs_iterations=time_unique_solutions_vs_iterations,
-                time_unique_solutions_vs_batch=time_unique_solutions_vs_batch
-            )
-
-            with open(txt_path, "a") as f:
-                f.write(str(result))
-
-
-def read_benchmark_results(file_path):
-    # Читаем с файла и возвращаем список объектов BenchmarkResult
-    results = []
-    with open(file_path, "r") as f:
-        lines = f.readlines()
-
-    i = 0
-    while i < len(lines):
-        if lines[i].startswith("Топология"):
-            order_info = lines[i].strip().split()
-            order = int(order_info[-2])
-            current_number, numbers = map(int, order_info[1].split("/"))
-            iteration_values = eval(lines[i + 1].strip())
-            batch_values = eval(lines[i + 2].strip())
-            count_unique_solutions_vs_iterations = eval(lines[i + 3].strip())
-            count_unique_solutions_vs_batch = eval(lines[i + 4].strip())
-            time_unique_solutions_vs_iterations = eval(lines[i + 5].strip())
-            time_unique_solutions_vs_batch = eval(lines[i + 6].strip())
-
-            result = BenchmarkResult(
-                order=order,
-                current_number=current_number,
-                numbers=numbers,
-                iteration_values=iteration_values,
-                batch_values=batch_values,
-                count_unique_solutions_vs_iterations=count_unique_solutions_vs_iterations,
-                count_unique_solutions_vs_batch=count_unique_solutions_vs_batch,
-                time_unique_solutions_vs_iterations=time_unique_solutions_vs_iterations,
-                time_unique_solutions_vs_batch=time_unique_solutions_vs_batch
-            )
-            results.append(result)
-            i += 8  # Move to the next block
+        self.optimizer_class = optimizer_class
+        self.device = device
+        self.generated_topology_seed = seed
+        self.examples_per_order = examples_per_order
+        if isinstance(orders, int):
+            self.orders = (orders,)
         else:
-            i += 1
+            self.orders = tuple(orders)
 
-    return results
+        self.topology_examples_generated = self.generate_dataset()
+        self.results = []
 
+
+    def generate_dataset(self) -> dict:
+        self.topology_examples_generated = generate_topology_dataset(
+            orders=self.orders,
+            examples_per_order=self.examples_per_order,
+            seed=self.generated_topology_seed
+        )
+        return self.topology_examples_generated
+
+
+    def insert_results(self, path, add=False) -> None:
+        # Возможность прочесть с файла результаты бенчмарка и добавить или перезаписать их в self.results
+        if add:
+            self.results += read_benchmark_results(path)
+        else:
+            self.results = read_benchmark_results(path)
+
+
+    def run(self,
+            max_iterations=1000,
+            max_batch=1000,
+            number_of_points=300,
+            verbose=False
+            ):
+
+        if not self.topology_examples_generated:
+            self.generate_dataset()
+
+        iteration_values = np.unique(
+            np.geomspace(1, max_iterations, number_of_points).astype(int)
+        ).tolist()
+        batch_values = np.unique(
+            np.geomspace(1, max_batch, number_of_points).astype(int)
+        ).tolist()
+
+        now_time = datetime.now()
+        formatted_date = now_time.strftime("%d.%m.%Y %H-%M-%S")
+
+        for key, value in self.topology_examples_generated.items():
+            print(f"Обработка топологий {key} порядка")
+            count = 0
+            for mask in value:
+                count_unique_solutions_vs_iterations = []
+                time_unique_solutions_vs_iterations = []
+                count_unique_solutions_vs_batch = []
+                time_unique_solutions_vs_batch = []
+                count += 1
+                print(f"Топология {count}/{len(value)}")
+                matrix = reference_matrixes[key]
+                mask = MaskMatrix(mask)
+                order = int(key)
+                start_time = time.perf_counter()
+
+                for iteration_param in iteration_values:
+                    start_time_iter = time.perf_counter()
+                    result_iter = self.optimizer_class(
+                        matrix=matrix,
+                        mask=mask,
+                        device=self.device,
+                        runs=max_batch,
+                        max_iterations=iteration_param
+                    ).optimize_many(
+                        full_coincidences=True,
+                        link_tolerance=GENERATION_LINK_TOLERANCE,
+                    )
+                    end_time_iter = time.perf_counter()
+
+                    count_unique_solutions_vs_iterations.append(len(result_iter))
+                    time_unique_solutions_vs_iterations.append(end_time_iter - start_time_iter)
+
+                for batch_param in batch_values:
+                    start_time_batch = time.perf_counter()
+                    result_batch = self.optimizer_class(
+                        matrix=matrix,
+                        mask=mask,
+                        device=self.device,
+                        runs=batch_param,
+                        max_iterations=max_iterations
+                    ).optimize_many(
+                        full_coincidences=True,
+                        link_tolerance=GENERATION_LINK_TOLERANCE,
+                    )
+                    end_time_batch = time.perf_counter()
+
+                    count_unique_solutions_vs_batch.append(len(result_batch))
+                    time_unique_solutions_vs_batch.append(end_time_batch - start_time_batch)
+
+                if verbose:
+                    print(f"Время на обработку топологии {count}/{len(value)}: {time.perf_counter() - start_time}")
+
+                fig, axs = plt.subplots(2, 2, figsize=(10, 8))
+
+                axs[0, 0].plot(iteration_values, count_unique_solutions_vs_iterations)
+                axs[0, 0].set_xlabel("Итерации")
+                axs[0, 0].set_ylabel("Уникальные решения")
+
+                axs[0, 1].plot(batch_values, count_unique_solutions_vs_batch)
+                axs[0, 1].set_xlabel("Размер пачки")
+                axs[0, 1].set_ylabel("Уникальные решения")
+
+                axs[1, 0].plot(iteration_values, time_unique_solutions_vs_iterations)
+                axs[1, 0].set_xlabel("Итерации")
+                axs[1, 0].set_ylabel("Время на поиск уникальных решений (сек)")
+
+                axs[1, 1].plot(batch_values, time_unique_solutions_vs_batch)
+                axs[1, 1].set_xlabel("Размер пачки")
+                axs[1, 1].set_ylabel("Время на поиск уникальных решений (сек)")
+
+                for ax in axs.flatten():
+                    ax.grid(True, linestyle=':')
+
+                plt.tight_layout()
+                # plt.show()
+
+                main_directory_path = Path(__file__).parent / "Benchmarks"
+                current_directory_path = main_directory_path / f"bm {formatted_date}"
+                current_directory_path.mkdir(parents=True, exist_ok=True)
+                txt_path = current_directory_path / f"data.txt"
+
+                fig.savefig(str(current_directory_path / f"{order}_order_{count}.png"))
+                plt.close(fig)
+
+                result = BenchmarkResult(
+                    order=order,
+                    current_number=count,
+                    numbers=len(value),
+                    iteration_values=iteration_values,
+                    batch_values=batch_values,
+                    count_unique_solutions_vs_iterations=count_unique_solutions_vs_iterations,
+                    count_unique_solutions_vs_batch=count_unique_solutions_vs_batch,
+                    time_unique_solutions_vs_iterations=time_unique_solutions_vs_iterations,
+                    time_unique_solutions_vs_batch=time_unique_solutions_vs_batch
+                )
+                self.results.append(result)
+
+                with open(txt_path, "a") as f:
+                    f.write(str(result))
+
+
+
+    def analyze(self):
+        """
+        Создаём словарь с BenchmarkResult по порядкам этих результатов
+        Для каждого порядка вычисляем find_iterations_for_95_percent_solutions
+        Строим график, по x просто числа от 1 до n, по y число итераций, необходимое для достижения 95% верных решений
+        Графиков создаётся столько же, сколько порядков в словаре
+        Графики сохраняются в Benchmarks/bm research [день время]
+        """
+
+        # Инициализируем словарь, где ключи - порядки фильтров в self.results
+        keys = set()
+        for result in self.results:
+            keys.add(result.order)
+
+        results_dict = {
+            str(k): self.results[k] for k in keys
+        }
+        # Сортируем self.results по порядкам
+        print(results_dict)
+
+        return 0
 
 
 """
@@ -215,6 +247,7 @@ def read_benchmark_results(file_path):
 6 строчка: Время на поиск уникальных решений от размера пачки
 7 строчка: Пустая
 """
+
 
 @dataclass
 class BenchmarkResult:
@@ -257,3 +290,51 @@ class BenchmarkResult:
     def _approximate_time_batch(self):
         pass
 
+
+    # Функция, которая находит число итераций, при котором находится 95% решений
+    def find_iterations_for_95_percent_solutions(self):
+        max_solutions = max(self.count_unique_solutions_vs_iterations)
+
+        for solution in self.count_unique_solutions_vs_iterations:
+            if solution >= 0.95 * max_solutions:
+                index = self.count_unique_solutions_vs_iterations.index(solution)
+                return self.iteration_values[index]
+        return None
+
+
+def read_benchmark_results(file_path):
+    # Читаем с файла и возвращаем список объектов BenchmarkResult
+    results = []
+    with open(file_path, "r") as f:
+        lines = f.readlines()
+
+    i = 0
+    while i < len(lines):
+        if lines[i].startswith("Топология"):
+            order_info = lines[i].strip().split()
+            order = int(order_info[-2])
+            current_number, numbers = map(int, order_info[1].split("/"))
+            iteration_values = eval(lines[i + 1].strip())
+            batch_values = eval(lines[i + 2].strip())
+            count_unique_solutions_vs_iterations = eval(lines[i + 3].strip())
+            count_unique_solutions_vs_batch = eval(lines[i + 4].strip())
+            time_unique_solutions_vs_iterations = eval(lines[i + 5].strip())
+            time_unique_solutions_vs_batch = eval(lines[i + 6].strip())
+
+            result = BenchmarkResult(
+                order=order,
+                current_number=current_number,
+                numbers=numbers,
+                iteration_values=iteration_values,
+                batch_values=batch_values,
+                count_unique_solutions_vs_iterations=count_unique_solutions_vs_iterations,
+                count_unique_solutions_vs_batch=count_unique_solutions_vs_batch,
+                time_unique_solutions_vs_iterations=time_unique_solutions_vs_iterations,
+                time_unique_solutions_vs_batch=time_unique_solutions_vs_batch
+            )
+            results.append(result)
+            i += 8  # Move to the next block
+        else:
+            i += 1
+
+    return results

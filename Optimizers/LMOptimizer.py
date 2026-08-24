@@ -25,6 +25,7 @@ class LMOptimizer(Optimizer):
         target_error: float = 1e-12,
         step_tolerance: float = 1e-10,
         gradient_tolerance: float = 1e-10,
+        seed: int=2026
     ):
         super().__init__(
             matrix=matrix,
@@ -42,6 +43,7 @@ class LMOptimizer(Optimizer):
         self.target_error = target_error
         self.step_tolerance = step_tolerance
         self.gradient_tolerance = gradient_tolerance
+        self.seed = seed
 
         self._validate_lm_arguments()
         self._correct_hyperparameters()
@@ -495,10 +497,11 @@ class LMOptimizer(Optimizer):
 
 
     def _random_orthogonal_Q(self) -> torch.Tensor:
+        torch.manual_seed(self.seed)
         center = torch.rand(
             (self.runs, self.order, self.order),
             dtype=self.dtype,
-            device=self.device,
+            device=self.device
         ) * 2 - 1
         center, _ = torch.linalg.qr(center)
         return self._extend_Q(center)

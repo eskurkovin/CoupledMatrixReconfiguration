@@ -6,7 +6,7 @@ from Optimizers.IsospectralFlowOptimizer import IsospectralFlowOptimizer
 from Optimizers.EvolutionLMOptimizer import EvolutionLMOptimizer
 from Optimizers.NevergradOptimizer import NevergradOptimizer
 from Optimizers.LMOptimizer import LMOptimizer
-from benchmark import benchmark
+from benchmark import BenchmarkRun
 
 
 def time_counter(func):
@@ -24,9 +24,16 @@ def main():
 	matrix = CoupledMatrix("MatrixExamples/10-order.txt")
 	mask = MaskMatrix(topology_examples["10"][1])
 	#matrix.s_parameters()
-	#benchmark_test()
-	benchmark(verbose=True)
 
+	run1 = BenchmarkRun(orders=(8), examples_per_order=1)
+	#run1.run(max_iterations=100, max_batch=100)
+
+
+	#print(run1.results[0].find_iterations_for_95_percent_solutions())
+	run1.insert_results("Benchmarks/bm 24.08.2026 15-15-41/data.txt")
+	run1.analyze()
+
+	# Соберём
 
 
 

@@ -8,7 +8,8 @@ class IsospectralFlowOptimizer(Optimizer):
                  device: str | torch.device="cpu",
                  dtype: torch.dtype=torch.float64,
                  verbose: bool=False,
-                 plot: bool=False):
+                 plot: bool=False,
+                 seed: int=2026):
         super().__init__(
             matrix=matrix,
             mask=mask,
@@ -18,11 +19,14 @@ class IsospectralFlowOptimizer(Optimizer):
             plot=plot
         )
 
+        self.seed = seed
+
 
     def optimize(self,
                  number_of_matrices: int=500,
                  iterations: int=500,
                  delta: float = 1e-0):
+        torch.manual_seed(self.seed)
         error_limit = 1e-12
         delta_limit = 1e-12
 

@@ -30,15 +30,15 @@ ORDERS = (12, 14, 16, 18, 20)
 EXAMPLES_PER_ORDER = 10
 RANDOM_SEED = 20260817
 TARGET_ERROR = 1e-12
+GENERATION_LINK_TOLERANCE = math.sqrt(TARGET_ERROR)
 MAX_ROTATIONS = 4
 MAX_RESONATOR_DEGREE = 6
 MIN_ROTATION_ANGLE = 0.08
 MAX_ROTATION_ANGLE = math.pi / 2 - MIN_ROTATION_ANGLE
-OUTPUT_FILE = Path(__file__).with_name("topology_examples_generated.py")
 
 REFERENCE_MATRIX_FILES = {
-    #8: "MatrixExamples/filter-8-izotov.txt",
-    #10: "MatrixExamples/10-order.txt",
+    8: "MatrixExamples/filter-8-izotov.txt",
+    10: "MatrixExamples/10-order.txt",
     12: "MatrixExamples/12-order.txt",
     14: "MatrixExamples/14-order.txt",
     16: "MatrixExamples/16-order.txt",
@@ -104,7 +104,7 @@ def _load_reference_matrix(order: int) -> np.ndarray:
 def _link_tolerance(matrix: np.ndarray) -> float:
     scale = max(1.0, float(np.abs(matrix).max()))
     numerical_floor = 100 * np.finfo(matrix.dtype).eps * scale
-    return max(math.sqrt(TARGET_ERROR), numerical_floor)
+    return max(GENERATION_LINK_TOLERANCE, numerical_floor)
 
 
 def _support(matrix: np.ndarray, link_tolerance: float) -> np.ndarray:
@@ -393,64 +393,6 @@ def generate_dataset(
     }
 
 
-def _format_node(node: Node) -> str:
-    return f'"{node}"' if isinstance(node, str) else str(node)
-
-
-def _format_topology(topology: Sequence[Link]) -> str:
-    links = ", ".join(
-        f"({_format_node(a)}, {_format_node(b)})" for a, b in topology
-    )
-    return f"[{links}]"
-
-
-def render_module(
-    dataset: dict[str, list[Topology]],
-    *,
-    examples_per_order: int,
-    seed: int,
-) -> str:
-    lines = [
-        '"""Generated realizable topologies. Rebuild with generate_topology_examples.py."""',
-        "",
-        "# Every topology has a Q.T @ M_ext @ Q witness during generation.",
-        f"GENERATION_SEED = {seed}",
-        f"EXAMPLES_PER_ORDER = {examples_per_order}",
-        f"ORDERS = {tuple(int(order) for order in dataset)}",
-        'GENERATION_METHOD = "orthogonal_similarity_givens"',
-        f"GENERATION_TARGET_ERROR = {TARGET_ERROR!r}",
-        f"GENERATION_LINK_TOLERANCE = {math.sqrt(TARGET_ERROR)!r}",
-        f"REFERENCE_MATRIX_FILES = {REFERENCE_MATRIX_FILES!r}",
-        "",
-        "topology_examples_generated = {",
-    ]
-    for order, topologies in dataset.items():
-        lines.append(f'    "{order}": [')
-        lines.extend(
-            f"        {_format_topology(topology)}," for topology in topologies
-        )
-        lines.append("    ],")
-    lines.extend(["}", ""])
-    return "\n".join(lines)
-
-
-def write_dataset(
-    output_file: Path,
-    *,
-    orders: Iterable[int] = ORDERS,
-    examples_per_order: int = EXAMPLES_PER_ORDER,
-    seed: int = RANDOM_SEED,
-) -> dict[str, list[Topology]]:
-    dataset = generate_dataset(orders, examples_per_order, seed)
-    source = render_module(
-        dataset,
-        examples_per_order=examples_per_order,
-        seed=seed,
-    )
-    output_file.write_text(source, encoding="utf-8")
-    return dataset
-
-
 def _parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
@@ -467,22 +409,20 @@ def _parse_args() -> argparse.Namespace:
         help="генерируемые порядки",
     )
     parser.add_argument("--seed", type=int, default=RANDOM_SEED)
-    parser.add_argument("--output", type=Path, default=OUTPUT_FILE)
     return parser.parse_args()
 
 
 def main() -> None:
     args = _parse_args()
-    dataset = write_dataset(
-        args.output,
+    dataset = generate_dataset(
         orders=args.orders,
         examples_per_order=args.count,
         seed=args.seed,
     )
     total = sum(len(topologies) for topologies in dataset.values())
     print(
-        f"Создано {total} численно реализуемых топологий "
-        f"({args.count} для каждого порядка) в {args.output}"
+        f"Сгенерировано {total} численно реализуемых топологий "
+        f"({args.count} для каждого порядка)"
     )
 
 

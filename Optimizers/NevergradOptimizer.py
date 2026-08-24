@@ -10,7 +10,9 @@ class NevergradOptimizer(Optimizer):
                  dtype: torch.dtype=torch.float64,
                  verbose: bool=False,
                  plot: bool=False,
-                 budget: int=1000):
+                 budget: int=1000,
+                 seed:int=2026
+                 ):
         super().__init__(
             matrix=matrix,
             mask=mask,
@@ -21,10 +23,12 @@ class NevergradOptimizer(Optimizer):
         )
 
         self.budget = budget
+        self.seed = seed
 
 
     @torch.no_grad()
     def optimize(self):
+        rng = np.random.default_rng(self.seed)
         param = ng.p.Array(
             init=np.random.uniform(
                 low=-1.0,
@@ -32,6 +36,7 @@ class NevergradOptimizer(Optimizer):
                 size=self.number_of_parameters
             )
         )
+        param.random_state.seed(self.seed)
 
         optimizer = ng.optimizers.DE(
             parametrization=param,

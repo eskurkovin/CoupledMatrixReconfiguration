@@ -218,22 +218,73 @@ class BenchmarkRun:
         Создаём словарь с BenchmarkResult по порядкам этих результатов
         Для каждого порядка вычисляем find_iterations_for_95_percent_solutions
         Строим график, по x просто числа от 1 до n, по y число итераций, необходимое для достижения 95% верных решений
+        Пунктиром строим прямую, аппроксимирующую график по МНК
+        В названии указываем средние арифметическое и геометрическое, а также медиану
         Графиков создаётся столько же, сколько порядков в словаре
+        каждый график имеет легенду и название сверху "N порядок
         Графики сохраняются в Benchmarks/bm research [день время]
         """
+        now_time = datetime.now()
+        formatted_date = now_time.strftime("%d.%m.%Y %H-%M-%S")
+        save_path = Path(__file__).parent / "Benchmarks" / f"bm research {formatted_date}"
+        save_path.mkdir(parents=True, exist_ok=True)
 
-        # Инициализируем словарь, где ключи - порядки фильтров в self.results
-        keys = set()
+        results_dict = {}
         for result in self.results:
-            keys.add(result.order)
+            if result.order not in results_dict:
+                results_dict[result.order] = []
+            results_dict[result.order].append(result)
 
-        results_dict = {
-            str(k): self.results[k] for k in keys
-        }
-        # Сортируем self.results по порядкам
-        print(results_dict)
+        for order, results in sorted(results_dict.items()):
+            iterations_for_95_percent_solutions = []
+            for result in results:
+                iterations_for_95_percent_solutions.append(
+                    result.find_iterations_for_95_percent_solutions()
+                )
 
-        return 0
+            topology_numbers = list(range(1, len(results) + 1))
+            approximation = iterations_for_95_percent_solutions
+            if len(results) > 1:
+                coefficients = np.polyfit(
+                    topology_numbers,
+                    iterations_for_95_percent_solutions,
+                    1
+                )
+                approximation = np.polyval(coefficients, topology_numbers)
+
+            arithmetic_mean = np.mean(iterations_for_95_percent_solutions)
+            geometric_mean = np.exp(
+                np.mean(np.log(iterations_for_95_percent_solutions))
+            )
+            median = np.median(iterations_for_95_percent_solutions)
+
+            fig, ax = plt.subplots(figsize=(10, 8))
+            ax.plot(
+                topology_numbers,
+                iterations_for_95_percent_solutions,
+                label="95% решений"
+            )
+            ax.plot(
+                topology_numbers,
+                approximation,
+                color="red",
+                linestyle="--",
+                label="Аппроксимация МНК"
+            )
+            ax.set_xlabel("Номер топологии")
+            ax.set_ylabel("Число итераций")
+            ax.set_title(
+                f"{order} порядок\n"
+                f"Среднее арифметическое: {arithmetic_mean:.2f}; "
+                f"среднее геометрическое: {geometric_mean:.2f}; "
+                f"медиана: {median:.2f}"
+            )
+            ax.grid(True, linestyle=':')
+            ax.legend()
+
+            plt.tight_layout()
+            fig.savefig(str(save_path / f"{order}_order.png"))
+            plt.close(fig)
 
 
 """

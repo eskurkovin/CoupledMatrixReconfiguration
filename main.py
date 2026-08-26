@@ -25,13 +25,13 @@ def main():
 	mask = MaskMatrix(topology_examples["10"][1])
 	#matrix.s_parameters()
 
-	run1 = BenchmarkRun(orders=(8), examples_per_order=1)
-	#run1.run(max_iterations=100, max_batch=100)
+	run1 = BenchmarkRun(orders=(10), examples_per_order=6)
+	run1.run()
 
 
 	#print(run1.results[0].find_iterations_for_95_percent_solutions())
-	run1.insert_results("Benchmarks/bm 24.08.2026 15-15-41/data.txt")
-	run1.analyze()
+	#run1.insert_results("Benchmarks/bm 24.08.2026 15-15-41/data.txt")
+	#run1.analyze()
 
 	# Соберём
 

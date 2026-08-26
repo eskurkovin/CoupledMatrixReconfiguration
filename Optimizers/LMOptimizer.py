@@ -84,12 +84,20 @@ class LMOptimizer(Optimizer):
 
         matrices, topology_errors, orthogonality_errors = self._run_lm()
         best_index = torch.argmin(topology_errors)
+        best_matrix = matrices[best_index]
+        best_matrix_cpu = best_matrix.cpu()
+        best_errors_cpu = torch.stack(
+            (
+                topology_errors[best_index],
+                orthogonality_errors[best_index],
+            )
+        ).cpu()
 
         return OptimizerResult(
-            matrix_tensor=matrices[best_index],
-            matrix_object=CoupledMatrix(matrices[best_index], is_M_ext=True),
-            topology_error=float(topology_errors[best_index]),
-            orthogonal_error=float(orthogonality_errors[best_index]),
+            matrix_tensor=best_matrix,
+            matrix_object=CoupledMatrix(best_matrix_cpu, is_M_ext=True),
+            topology_error=float(best_errors_cpu[0]),
+            orthogonal_error=float(best_errors_cpu[1]),
         )
 
 
@@ -146,9 +154,6 @@ class LMOptimizer(Optimizer):
                 matrices[:, required_links].abs() > link_tolerance
             ).all(dim=1)
 
-
-
-
             valid = (
                 torch.isfinite(matrices).all(dim=(-2, -1))
                 & torch.isfinite(topology_errors)
@@ -188,17 +193,23 @@ class LMOptimizer(Optimizer):
         topology_errors = topology_errors[unique_indices]
         orthogonality_errors = orthogonality_errors[unique_indices]
 
+        # Один пакетный перенос вместо CUDA-синхронизации для каждого
+        # отдельного результата.
+        matrices_cpu = matrices.cpu()
+        errors_cpu = torch.stack(
+            (topology_errors, orthogonality_errors),
+            dim=1,
+        ).cpu()
+
         return [
             OptimizerResult(
                 matrix_tensor=matrices[index].clone(),
                 matrix_object=CoupledMatrix(
-                    matrices[index],
+                    matrices_cpu[index],
                     is_M_ext=True,
                 ),
-                topology_error=float(topology_errors[index]),
-                orthogonal_error=float(
-                    orthogonality_errors[index]
-                ),
+                topology_error=float(errors_cpu[index, 0]),
+                orthogonal_error=float(errors_cpu[index, 1]),
             )
             for index in range(matrices.shape[0])
             ]
@@ -264,8 +275,11 @@ class LMOptimizer(Optimizer):
             np.sqrt(self.number_of_parameters)
             + self.step_tolerance
         )
+        stop_check_interval = (
+            1 if torch.device(self.device).type == "cpu" else 16
+        )
 
-        for _ in range(self.max_iterations):
+        for iteration in range(self.max_iterations):
             transformed, residual = self._transform_and_residual(
                 Q,
                 forbidden_rows,
@@ -346,12 +360,13 @@ class LMOptimizer(Optimizer):
                 )
             )
 
-            candidate_Q = self._cayley_update(
+            candidate_Q, cayley_solve_ok = self._cayley_update(
                 Q,
                 step,
                 center_basis,
                 center_eye,
             )
+            attempted &= cayley_solve_ok
             _, candidate_residual = self._transform_and_residual(
                 candidate_Q,
                 forbidden_rows,
@@ -393,12 +408,13 @@ class LMOptimizer(Optimizer):
             )
             active = attempted
 
-            """
-            На CPU ранняя остановка дешева. На GPU такая проверка
-            синхронизирует устройство, поэтому там выполняется фиксированный
-            max_iterations с занулёнными шагами неактивных запусков.
-            """
-            if self.device.type == "cpu" and not bool(active.any()):
+            # На ускорителе active.any() синхронизирует устройство с CPU.
+            # Редкая проверка сохраняет раннюю остановку без синхронизации
+            # на каждой итерации.
+            if (
+                (iteration + 1) % stop_check_interval == 0
+                and not bool(active.any())
+            ):
                 break
 
         transformed, _ = self._transform_and_residual(
@@ -481,19 +497,26 @@ class LMOptimizer(Optimizer):
         step: torch.Tensor,
         center_basis: torch.Tensor,
         center_eye: torch.Tensor,
-    ) -> torch.Tensor:
+    ) -> tuple[torch.Tensor, torch.Tensor]:
         skew_step = torch.einsum(
             "rp,pij->rij",
             step,
             center_basis,
         )
         half_step = 0.5 * skew_step
-        rotation = torch.linalg.solve(
+        rotation, solve_info = torch.linalg.solve_ex(
             center_eye - half_step,
             center_eye + half_step,
+            check_errors=False,
+        )
+        solve_ok = solve_info == 0
+        rotation = torch.where(
+            solve_ok[:, None, None],
+            rotation,
+            center_eye,
         )
         center = Q[:, 1:-1, 1:-1] @ rotation
-        return self._extend_Q(center)
+        return self._extend_Q(center), solve_ok
 
 
     def _random_orthogonal_Q(self) -> torch.Tensor:

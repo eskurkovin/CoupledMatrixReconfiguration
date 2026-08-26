@@ -58,7 +58,8 @@ class BenchmarkRun:
         device="cpu",
         seed=20260817,
         orders=(12, 14, 16, 18, 20),
-        examples_per_order=10
+        examples_per_order: int=10,
+        generate: bool = False
         ):
 
         self.optimizer_class = optimizer_class
@@ -70,9 +71,12 @@ class BenchmarkRun:
         else:
             self.orders = tuple(orders)
 
-        self.topology_examples_generated = self.generate_dataset()
-        self.results = []
+        if generate:
+            self.topology_examples_generated = self.generate_dataset()
+        else:
+            self.topology_examples_generated = {}
 
+        self.results = []
 
     def generate_dataset(self) -> dict:
         self.topology_examples_generated = generate_topology_dataset(
@@ -83,12 +87,12 @@ class BenchmarkRun:
         return self.topology_examples_generated
 
 
-    def insert_results(self, path, add=False) -> None:
+    def insert_results(self, path, encoding="utf-8", add=False) -> None:
         # Возможность прочесть с файла результаты бенчмарка и добавить или перезаписать их в self.results
         if add:
-            self.results += read_benchmark_results(path)
+            self.results += read_benchmark_results(path, encoding=encoding)
         else:
-            self.results = read_benchmark_results(path)
+            self.results = read_benchmark_results(path, encoding=encoding)
 
 
     def run(self,
@@ -135,8 +139,8 @@ class BenchmarkRun:
                         runs=max_batch,
                         max_iterations=iteration_param
                     ).optimize_many(
-                        full_coincidences=True,
-                        link_tolerance=GENERATION_LINK_TOLERANCE,
+                        #full_coincidences=True,
+                        #link_tolerance=GENERATION_LINK_TOLERANCE,
                     )
                     end_time_iter = time.perf_counter()
 
@@ -152,8 +156,8 @@ class BenchmarkRun:
                         runs=batch_param,
                         max_iterations=max_iterations
                     ).optimize_many(
-                        full_coincidences=True,
-                        link_tolerance=GENERATION_LINK_TOLERANCE,
+                        #full_coincidences=True,
+                        #link_tolerance=GENERATION_LINK_TOLERANCE,
                     )
                     end_time_batch = time.perf_counter()
 
@@ -188,7 +192,7 @@ class BenchmarkRun:
                 # plt.show()
 
                 main_directory_path = Path(__file__).parent / "Benchmarks"
-                current_directory_path = main_directory_path / f"bm {formatted_date}"
+                current_directory_path = main_directory_path / f"bm {self.optimizer_class} {formatted_date}"
                 current_directory_path.mkdir(parents=True, exist_ok=True)
                 txt_path = current_directory_path / f"data.txt"
 
@@ -213,7 +217,7 @@ class BenchmarkRun:
 
 
 
-    def analyze(self):
+    def analyze(self) -> None:
         """
         Создаём словарь с BenchmarkResult по порядкам этих результатов
         Для каждого порядка вычисляем find_iterations_for_95_percent_solutions
@@ -353,10 +357,10 @@ class BenchmarkResult:
         return None
 
 
-def read_benchmark_results(file_path):
+def read_benchmark_results(file_path, encoding="utf-8"):
     # Читаем с файла и возвращаем список объектов BenchmarkResult
     results = []
-    with open(file_path, "r") as f:
+    with open(file_path, "r", encoding=encoding) as f:
         lines = f.readlines()
 
     i = 0

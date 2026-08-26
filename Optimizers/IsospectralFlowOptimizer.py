@@ -157,7 +157,8 @@ class IsospectralFlowOptimizer(Optimizer):
 
         return result
 
-
+    def __str__(self) -> str:
+        return "IsospectralFlowOptimizer"
 
 
 

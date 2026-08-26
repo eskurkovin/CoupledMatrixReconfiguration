@@ -655,3 +655,6 @@ class LMOptimizer(Optimizer):
             raise ValueError("step_tolerance не может быть отрицательным")
         if self.gradient_tolerance < 0:
             raise ValueError("gradient_tolerance не может быть отрицательным")
+
+    def __str__(self) -> str:
+        return "LMOptimizer"

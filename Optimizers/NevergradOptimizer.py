@@ -30,7 +30,7 @@ class NevergradOptimizer(Optimizer):
     def optimize(self):
         rng = np.random.default_rng(self.seed)
         param = ng.p.Array(
-            init=np.random.uniform(
+            init=rng.uniform(
                 low=-1.0,
                 high=1.0,
                 size=self.number_of_parameters
@@ -38,7 +38,7 @@ class NevergradOptimizer(Optimizer):
         )
         param.random_state.seed(self.seed)
 
-        optimizer = ng.optimizers.DE(
+        optimizer = ng.optimizers.NGOpt(
             parametrization=param,
             budget=self.budget
         )
@@ -93,3 +93,6 @@ class NevergradOptimizer(Optimizer):
         errors_topology = np.square(M_forbidden).sum()
 
         return errors_topology
+
+    def __str__(self) -> str:
+        return "NevergradOptimizer"

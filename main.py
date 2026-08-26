@@ -24,18 +24,48 @@ def main():
 	matrix = CoupledMatrix("MatrixExamples/10-order.txt")
 	mask = MaskMatrix(topology_examples["10"][1])
 	#matrix.s_parameters()
-
-	run1 = BenchmarkRun(orders=(10), examples_per_order=6)
-	run1.run()
-
+	'''
+	#run1 = BenchmarkRun(orders=(10), examples_per_order=6, device="mps")
+	#run1.run()
+	res=IsospectralFlowOptimizer(
+		matrix,
+		mask
+		).optimize(iterations=2000)
+	res.matrix_object.check_mask(mask)
+	'''
 
 	#print(run1.results[0].find_iterations_for_95_percent_solutions())
 	#run1.insert_results("Benchmarks/bm 24.08.2026 15-15-41/data.txt")
 	#run1.analyze()
 
-	# Соберём
+	dataset_full = BenchmarkRun(generate=False)
+	dataset_full.insert_results("dataset_values.txt", encoding="cp1251")
+	dataset_full.analyze()
 
+	bm_orders = (12, 14, 16, 18, 20)
 
+	bm_lm = BenchmarkRun(
+		optimizer_class=LMOptimizer,
+		orders=bm_orders
+	)
+	bm_lm.run(
+		max_iterations=500,
+		max_batch=100,
+		number_of_points=50
+	)
+	'''
+	bm_isospectral = BenchmarkRun(
+		optimizer_class=IsospectralFlowOptimizer,
+		orders=bm_orders,
+		examples_per_order=100,
+		seed=536478
+	)
+	bm_isospectral.run(
+		max_iterations=2000,
+		max_batch=200,
+		number_of_points=50
+	)
+	'''
 
 
 

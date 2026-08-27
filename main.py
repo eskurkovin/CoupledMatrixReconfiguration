@@ -6,7 +6,7 @@ from Optimizers.IsospectralFlowOptimizer import IsospectralFlowOptimizer
 from Optimizers.EvolutionLMOptimizer import EvolutionLMOptimizer
 from Optimizers.NevergradOptimizer import NevergradOptimizer
 from Optimizers.LMOptimizer import LMOptimizer
-from benchmark import BenchmarkRun
+from benchmark import BenchmarkRun, benchmark_hystogram
 
 
 def time_counter(func):
@@ -21,10 +21,26 @@ def time_counter(func):
 
 @time_counter
 def main():
-	matrix = CoupledMatrix("MatrixExamples/10-order.txt")
-	mask = MaskMatrix(topology_examples["10"][1])
+	matrix = CoupledMatrix("MatrixExamples/10-order-2016.txt")
+	mask = MaskMatrix(topology_examples["10"][2])
 	#matrix.s_parameters()
+	benchmark_hystogram(matrix, mask)
+
 	'''
+	res, success_rate = LMOptimizer(matrix,
+					  mask,
+					  max_iterations=10,
+					  runs=1,
+					  device="cpu"
+					  ).optimize_many(
+		visualize=True,
+		full_coincidences=False,
+	success_rate=True)
+
+
+
+
+	
 	#run1 = BenchmarkRun(orders=(10), examples_per_order=6, device="mps")
 	#run1.run()
 	res=IsospectralFlowOptimizer(
@@ -32,14 +48,14 @@ def main():
 		mask
 		).optimize(iterations=2000)
 	res.matrix_object.check_mask(mask)
-	'''
+
 
 	#print(run1.results[0].find_iterations_for_95_percent_solutions())
 	#run1.insert_results("Benchmarks/bm 24.08.2026 15-15-41/data.txt")
 	#run1.analyze()
 
 	dataset_full = BenchmarkRun(generate=False)
-	dataset_full.insert_results("dataset_values.txt", encoding="cp1251")
+	dataset_full.insert_results("data_12_20_100.txt", encoding="cp1251")
 	dataset_full.analyze()
 
 	bm_orders = (12, 14, 16, 18, 20)
@@ -53,7 +69,7 @@ def main():
 		max_batch=100,
 		number_of_points=50
 	)
-	'''
+
 	bm_isospectral = BenchmarkRun(
 		optimizer_class=IsospectralFlowOptimizer,
 		orders=bm_orders,

@@ -105,7 +105,10 @@ class LMOptimizer(Optimizer):
     def optimize_many(self,
                       compare_accuracy: int = 2,
                       full_coincidences: bool = False,
-                      link_tolerance: float | None = None) -> list[OptimizerResult]:
+                      link_tolerance: float | None = None,
+                      visualize: bool = False,
+                      success_rate: bool = False
+                      ) -> list[OptimizerResult] | tuple[list[OptimizerResult], float]:
         """
         Запускает один батч ``runs`` и возвращает валидные уникальные решения.
 
@@ -115,6 +118,10 @@ class LMOptimizer(Optimizer):
         Параметр full_coincidences указывает, должны ли решения полностью
         соответствовать маске. link_tolerance задаёт минимальный модуль
         обязательной связи; по умолчанию он согласован с target_error.
+
+        Если success_rate=True, вторым значением возвращается доля
+        валидных запусков от общего числа runs. Доля считается
+        до удаления дубликатов.
         """
 
         if not isinstance(compare_accuracy, int) or compare_accuracy < 0:
@@ -123,6 +130,8 @@ class LMOptimizer(Optimizer):
             )
         if not isinstance(full_coincidences, bool):
             raise ValueError("full_coincidences должен быть bool")
+        if not isinstance(success_rate, bool):
+            raise ValueError("success_rate должен быть bool")
         if link_tolerance is None:
             link_tolerance = self._default_link_tolerance()
         elif (
@@ -178,11 +187,15 @@ class LMOptimizer(Optimizer):
                 )
             )
 
+        success_coefficient = float(valid.sum().item() / self.runs)
+
         matrices = matrices[valid]
         topology_errors = topology_errors[valid]
         orthogonality_errors = orthogonality_errors[valid]
 
         if matrices.shape[0] == 0:
+            if success_rate:
+                return [], success_coefficient
             return []
 
         unique_indices = self._unique_indices(
@@ -201,7 +214,7 @@ class LMOptimizer(Optimizer):
             dim=1,
         ).cpu()
 
-        return [
+        results = [
             OptimizerResult(
                 matrix_tensor=matrices[index].clone(),
                 matrix_object=CoupledMatrix(
@@ -214,14 +227,17 @@ class LMOptimizer(Optimizer):
             for index in range(matrices.shape[0])
             ]
 
+        if visualize:
+            # Вывод в терминал всех найденных матриц с проверкой маски и подсчёт их числа
+            counter = 0
+            for result in results:
+                result.matrix_object.check_mask(self.mask)
+                counter += 1
+            print(f"Найдено решений: {counter}")
 
-    def optimize_local(self):
-        """
-        У настройщика на столе фильтр
-
-        """
-        return 0
-
+        if success_rate:
+            return results, success_coefficient
+        return results
 
 
     @torch.no_grad()

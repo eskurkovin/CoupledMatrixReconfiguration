@@ -137,7 +137,8 @@ class BenchmarkRun:
                         mask=mask,
                         device=self.device,
                         runs=max_batch,
-                        max_iterations=iteration_param
+                        max_iterations=iteration_param,
+                        seed=self.generated_topology_seed
                     ).optimize_many(
                         #full_coincidences=True,
                         #link_tolerance=GENERATION_LINK_TOLERANCE,
@@ -154,7 +155,8 @@ class BenchmarkRun:
                         mask=mask,
                         device=self.device,
                         runs=batch_param,
-                        max_iterations=max_iterations
+                        max_iterations=max_iterations,
+                        seed=self.generated_topology_seed
                     ).optimize_many(
                         #full_coincidences=True,
                         #link_tolerance=GENERATION_LINK_TOLERANCE,
@@ -393,3 +395,68 @@ def read_benchmark_results(file_path, encoding="utf-8"):
             i += 1
 
     return results
+
+
+def benchmark_hystogram(matrix,
+                        mask):
+    batch_size_max = 1000
+    iterations_size_max = 1000
+    number_of_points = 100
+
+    batch_points = np.unique(
+        np.geomspace(1, batch_size_max, number_of_points).round().astype(int)
+    ).tolist()
+    iterations_points = np.unique(
+        np.geomspace(1, iterations_size_max, number_of_points).round().astype(int)
+    ).tolist()
+
+    successful_iterations = []
+    successful_runs = []
+    success_rate_vs_iterations = []
+    success_rate_vs_batch = []
+
+    for i in iterations_points:
+        for b in batch_points:
+            result, success_rate = LMOptimizer(matrix=matrix,
+                                               mask=mask,
+                                               runs=b,
+                                               max_iterations=i).optimize_many(
+                success_rate=True
+            )
+
+            if result:
+                successful_iterations.append(i)
+                successful_runs.append(b)
+
+            if b == batch_points[-1]:
+                success_rate_vs_iterations.append(success_rate)
+
+            if i == iterations_points[-1]:
+                success_rate_vs_batch.append(success_rate)
+
+    fig, axs = plt.subplots(3, 1, figsize=(10, 15))
+
+    axs[0].scatter(successful_iterations, successful_runs, s=20)
+    axs[0].set_xlabel("Число итераций")
+    axs[0].set_ylabel("Число runs")
+    axs[0].set_title("Пары, для которых найдено хотя бы одно решение")
+
+    axs[1].plot(iterations_points, success_rate_vs_iterations, marker="o")
+    axs[1].set_xlabel("Число итераций")
+    axs[1].set_ylabel("Коэффициент успеха")
+    axs[1].set_title(f"Коэффициент успеха при runs={batch_points[-1]}")
+    axs[1].set_ylim(0, 1.05)
+
+    axs[2].plot(batch_points, success_rate_vs_batch, marker="o")
+    axs[2].set_xlabel("Размер пачки (runs)")
+    axs[2].set_ylabel("Коэффициент успеха")
+    axs[2].set_title(
+        f"Коэффициент успеха при max_iterations={iterations_points[-1]}"
+    )
+    axs[2].set_ylim(0, 1.05)
+
+    for ax in axs:
+        ax.grid(True, linestyle=":")
+
+    plt.tight_layout()
+    plt.show()

@@ -192,7 +192,7 @@ class BenchmarkRun:
                 # plt.show()
 
                 main_directory_path = Path(__file__).parent / "Benchmarks"
-                current_directory_path = main_directory_path / f"bm {self.optimizer_class} {formatted_date}"
+                current_directory_path = main_directory_path / f"bm {formatted_date}"
                 current_directory_path.mkdir(parents=True, exist_ok=True)
                 txt_path = current_directory_path / f"data.txt"
 

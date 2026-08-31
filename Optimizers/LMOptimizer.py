@@ -241,7 +241,44 @@ class LMOptimizer(Optimizer):
 
 
     @torch.no_grad()
-    def _run_lm(self) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+    def optimize_iterations(self) -> list[int]:
+        """
+        Возвращает число итераций до первого решения для каждого запуска.
+
+        0 означает, что начальная матрица уже удовлетворяла ограничениям,
+        -1 означает, что запуск завершился без решения или исчерпал
+        max_iterations.
+        """
+        (
+            matrices,
+            topology_errors,
+            orthogonality_errors,
+            iterations_to_solution,
+        ) = self._run_lm(return_iterations=True)
+
+        valid = (
+            torch.isfinite(matrices).all(dim=(-2, -1))
+            & torch.isfinite(topology_errors)
+            & torch.isfinite(orthogonality_errors)
+            & (topology_errors <= self.target_error)
+            & (
+                orthogonality_errors
+                <= self._orthogonality_tolerance()
+            )
+        )
+        iterations_to_solution = torch.where(
+            valid,
+            iterations_to_solution,
+            -1,
+        )
+        return iterations_to_solution.cpu().tolist()
+
+
+    @torch.no_grad()
+    def _run_lm(
+        self,
+        return_iterations: bool = False,
+    ) -> tuple[torch.Tensor, ...]:
         """
         Выполняет LM одновременно для всех запусков.
 
@@ -287,6 +324,14 @@ class LMOptimizer(Optimizer):
             dtype=torch.bool,
             device=self.device,
         )
+        iterations_to_solution = None
+        if return_iterations:
+            iterations_to_solution = torch.full(
+                (self.runs,),
+                -1,
+                dtype=torch.long,
+                device=self.device,
+            )
         step_limit = self.step_tolerance * (
             np.sqrt(self.number_of_parameters)
             + self.step_tolerance
@@ -314,6 +359,19 @@ class LMOptimizer(Optimizer):
                 & torch.isfinite(residual).all(dim=1)
                 & torch.isfinite(jacobian).all(dim=(1, 2))
             )
+            if iterations_to_solution is not None:
+                current_topology_error = (
+                    transformed * (1 - self.mask.M_ext_tensor)
+                ).square().sum(dim=(-2, -1))
+                current_success = (
+                    torch.isfinite(transformed).all(dim=(-2, -1))
+                    & (current_topology_error <= self.target_error)
+                    & (iterations_to_solution < 0)
+                )
+                iterations_to_solution.masked_fill_(
+                    current_success,
+                    iteration,
+                )
             better = finite & (loss < best_loss)
             best_loss = torch.where(better, loss, best_loss)
             best_Q = torch.where(
@@ -383,7 +441,10 @@ class LMOptimizer(Optimizer):
                 center_eye,
             )
             attempted &= cayley_solve_ok
-            _, candidate_residual = self._transform_and_residual(
+            (
+                candidate_transformed,
+                candidate_residual,
+            ) = self._transform_and_residual(
                 candidate_Q,
                 forbidden_rows,
                 forbidden_cols,
@@ -394,6 +455,20 @@ class LMOptimizer(Optimizer):
                 & torch.isfinite(candidate_loss)
                 & (candidate_loss < loss)
             )
+            if iterations_to_solution is not None:
+                candidate_topology_error = (
+                    candidate_transformed * (1 - self.mask.M_ext_tensor)
+                ).square().sum(dim=(-2, -1))
+                candidate_success = (
+                    improved
+                    & torch.isfinite(candidate_transformed).all(dim=(-2, -1))
+                    & (candidate_topology_error <= self.target_error)
+                    & (iterations_to_solution < 0)
+                )
+                iterations_to_solution.masked_fill_(
+                    candidate_success,
+                    iteration + 1,
+                )
 
             better_candidate = improved & (
                 candidate_loss < best_loss
@@ -458,11 +533,14 @@ class LMOptimizer(Optimizer):
             if valid <= 0:
                 print("Не было найдено ни одного валидного решения")
 
-        return (
+        result = (
             transformed.detach(),
             topology_errors.detach(),
             orthogonality_errors.detach(),
         )
+        if iterations_to_solution is not None:
+            return result + (iterations_to_solution.detach(),)
+        return result
 
 
     def _transform_and_residual(

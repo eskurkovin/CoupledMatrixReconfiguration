@@ -3,6 +3,8 @@ from dataclasses import dataclass
 from CoupledMatrix import CoupledMatrix
 from MaskMatrix import MaskMatrix
 from Optimizers.LMOptimizer import LMOptimizer
+from Optimizers.IsospectralFlowOptimizer import IsospectralFlowOptimizer
+from Optimizers.NevergradOptimizer import NevergradOptimizer
 from topology_examples import *
 from generate_topology_examples import (
     GENERATION_LINK_TOLERANCE,
@@ -327,26 +329,6 @@ class BenchmarkResult:
                 f"{self.time_unique_solutions_vs_iterations}\n"
                 f"{self.time_unique_solutions_vs_batch}\n\n")
 
-    def approximate(self):
-        # Нужно посчитать, какой процент топологий имеет конечное число решений, а какой бесконечное
-
-        self._approximate_solution_iterations()
-        self._approximate_solution_batch()
-        self._approximate_time_iterations()
-        self._approximate_time_batch()
-
-    def _approximate_solution_iterations(self):
-        pass
-
-    def _approximate_solution_batch(self):
-        pass
-
-    def _approximate_time_iterations(self):
-        pass
-
-    def _approximate_time_batch(self):
-        pass
-
 
     # Функция, которая находит число итераций, при котором находится 95% решений
     def find_iterations_for_95_percent_solutions(self):
@@ -398,65 +380,265 @@ def read_benchmark_results(file_path, encoding="utf-8"):
 
 
 def benchmark_hystogram(matrix,
-                        mask):
-    batch_size_max = 1000
-    iterations_size_max = 1000
-    number_of_points = 100
+                        mask,
+                        max_iterations=200,
+                        bin_width=10,
+                        device="cpu",
+                        seed=2026):
+    batch_size = 1000
 
-    batch_points = np.unique(
-        np.geomspace(1, batch_size_max, number_of_points).round().astype(int)
-    ).tolist()
-    iterations_points = np.unique(
-        np.geomspace(1, iterations_size_max, number_of_points).round().astype(int)
-    ).tolist()
+    if (
+        isinstance(max_iterations, bool)
+        or not isinstance(max_iterations, int)
+        or max_iterations <= 0
+    ):
+        raise ValueError(
+            "max_iterations должен быть положительным целым числом"
+        )
+    if (
+        isinstance(bin_width, bool)
+        or not isinstance(bin_width, int)
+        or bin_width <= 0
+    ):
+        raise ValueError("bin_width должен быть положительным целым числом")
 
-    successful_iterations = []
-    successful_runs = []
-    success_rate_vs_iterations = []
-    success_rate_vs_batch = []
+    iterations_to_solution = LMOptimizer(
+        matrix=matrix,
+        mask=mask,
+        device=device,
+        runs=batch_size,
+        max_iterations=max_iterations,
+        seed=seed,
+    ).optimize_iterations()
 
-    for i in iterations_points:
-        for b in batch_points:
-            result, success_rate = LMOptimizer(matrix=matrix,
-                                               mask=mask,
-                                               runs=b,
-                                               max_iterations=i).optimize_many(
-                success_rate=True
-            )
+    if (
+        len(iterations_to_solution) != batch_size
+        or not all(
+            type(iteration) is int
+            and -1 <= iteration <= max_iterations
+            for iteration in iterations_to_solution
+        )
+    ):
+        raise RuntimeError("Некорректная статистика итераций LMOptimizer")
 
-            if result:
-                successful_iterations.append(i)
-                successful_runs.append(b)
+    successful_iterations = [
+        iteration
+        for iteration in iterations_to_solution
+        if iteration >= 0
+    ]
+    failed_count = iterations_to_solution.count(-1)
 
-            if b == batch_points[-1]:
-                success_rate_vs_iterations.append(success_rate)
+    upper_bounds = list(range(bin_width, max_iterations, bin_width))
+    upper_bounds.append(max_iterations)
 
-            if i == iterations_points[-1]:
-                success_rate_vs_batch.append(success_rate)
+    bin_labels = []
+    bin_counts = []
+    lower_bound = 0
+    for upper_bound in upper_bounds:
+        bin_labels.append(f"{lower_bound}-{upper_bound}")
+        bin_counts.append(sum(
+            lower_bound <= iteration <= upper_bound
+            for iteration in successful_iterations
+        ))
+        lower_bound = upper_bound + 1
 
-    fig, axs = plt.subplots(3, 1, figsize=(10, 15))
+    if sum(bin_counts) + failed_count != batch_size:
+        raise RuntimeError("Не все начальные матрицы попали в гистограмму")
 
-    axs[0].scatter(successful_iterations, successful_runs, s=20)
-    axs[0].set_xlabel("Число итераций")
-    axs[0].set_ylabel("Число runs")
-    axs[0].set_title("Пары, для которых найдено хотя бы одно решение")
+    labels = bin_labels + ["Не сошлись"]
+    counts = bin_counts + [failed_count]
+    colors = ["tab:blue"] * len(bin_counts) + ["tab:red"]
 
-    axs[1].plot(iterations_points, success_rate_vs_iterations, marker="o")
-    axs[1].set_xlabel("Число итераций")
-    axs[1].set_ylabel("Коэффициент успеха")
-    axs[1].set_title(f"Коэффициент успеха при runs={batch_points[-1]}")
-    axs[1].set_ylim(0, 1.05)
-
-    axs[2].plot(batch_points, success_rate_vs_batch, marker="o")
-    axs[2].set_xlabel("Размер пачки (runs)")
-    axs[2].set_ylabel("Коэффициент успеха")
-    axs[2].set_title(
-        f"Коэффициент успеха при max_iterations={iterations_points[-1]}"
+    fig, ax = plt.subplots(figsize=(12, 7))
+    bars = ax.bar(labels, counts, color=colors)
+    ax.bar_label(bars, padding=3)
+    ax.set_xlabel("Число итераций до первого решения")
+    ax.set_ylabel("Количество начальных матриц")
+    ax.set_title(
+        f"Распределение {batch_size} начальных матриц по сходимости\n"
+        f"max_iterations={max_iterations}"
     )
-    axs[2].set_ylim(0, 1.05)
-
-    for ax in axs:
-        ax.grid(True, linestyle=":")
+    ax.grid(True, axis="y", linestyle=":")
+    ax.tick_params(axis="x", rotation=45)
 
     plt.tight_layout()
     plt.show()
+
+    return {
+        "iterations_to_solution": iterations_to_solution,
+        "bin_labels": bin_labels,
+        "bin_counts": bin_counts,
+        "failed_count": failed_count,
+    }
+
+
+def _solution_key(result, compare_accuracy: int) -> bytes | None:
+    """Ключ решения совпадает с правилом удаления дублей в LMOptimizer."""
+    if result.matrix_object is None:
+        return None
+
+    matrix = np.asarray(result.matrix_object.M_ext)
+    return np.abs(np.round(matrix, decimals=compare_accuracy)).tobytes()
+
+
+def _is_full_topology_solution(
+        result,
+        mask: MaskMatrix,
+        target_error: float,
+        link_tolerance: float,
+) -> bool:
+    """Проверка одна для всех оптимизаторов, а не только для LM."""
+    if result.matrix_object is None:
+        return False
+
+    matrix = np.asarray(result.matrix_object.M_ext, dtype=float)
+    if not np.isfinite(matrix).all():
+        return False
+
+    allowed = np.asarray(mask.M_ext, dtype=bool)
+    topology_error = np.square(matrix[~allowed]).sum()
+    required_links = allowed & ~np.eye(mask.ORDER + 2, dtype=bool)
+    return (
+        topology_error <= target_error
+        and np.all(np.abs(matrix[required_links]) > link_tolerance)
+    )
+
+
+def benchmark_time_to_known_solution_count(
+        matrix: CoupledMatrix,
+        mask: MaskMatrix,
+        target_solutions: int = 44,
+        device: str = "cpu",
+        seed: int = 2026,
+        lm_runs: int = 1000,
+        lm_max_iterations: int = 100,
+        isoflow_matrices: int = 1000,
+        isoflow_iterations: int = 500,
+        nevergrad_budget: int = 1000,
+        max_attempts: int = 100,
+        max_seconds: float | None = 60,
+        compare_accuracy: int = 2,
+        target_error: float = 1e-12,
+        link_tolerance: float = 1e-6,
+        show: bool = False,
+) -> dict:
+    """
+    Сравнивает время до нахождения ``target_solutions`` уникальных решений.
+
+    У Isoflow и Nevergrad один вызов ``optimize()`` возвращает только лучшее
+    решение, поэтому для них каждый запуск получает новый seed. LM возвращает
+    все решения своей пачки. Во всех трёх случаях применяется одна строгая
+    проверка топологии и одно правило удаления дублей.
+
+    Если оптимизатор не достиг цели до ``max_attempts`` или ``max_seconds``,
+    его время считается неизвестным: столбец на графике не рисуется.
+    """
+    if isinstance(target_solutions, bool) or target_solutions <= 0:
+        raise ValueError("target_solutions должен быть положительным целым числом")
+    if isinstance(max_attempts, bool) or max_attempts <= 0:
+        raise ValueError("max_attempts должен быть положительным целым числом")
+    if max_seconds is not None and max_seconds <= 0:
+        raise ValueError("max_seconds должен быть положительным числом или None")
+
+    optimizers = {
+        "LM": lambda current_seed: LMOptimizer(
+            matrix=matrix,
+            mask=mask,
+            device=device,
+            runs=lm_runs,
+            max_iterations=lm_max_iterations,
+            target_error=target_error,
+            seed=current_seed,
+        ).optimize_many(
+            compare_accuracy=compare_accuracy,
+            full_coincidences=True,
+            link_tolerance=link_tolerance,
+        ),
+        "Isoflow": lambda current_seed: [IsospectralFlowOptimizer(
+            matrix=matrix,
+            mask=mask,
+            device=device,
+            seed=current_seed,
+        ).optimize(
+            number_of_matrices=isoflow_matrices,
+            iterations=isoflow_iterations,
+        )],
+        "Nevergrad": lambda current_seed: [NevergradOptimizer(
+            matrix=matrix,
+            mask=mask,
+            device=device,
+            budget=nevergrad_budget,
+            seed=current_seed,
+        ).optimize()],
+    }
+
+    results = {}
+    for name, optimize_once in optimizers.items():
+        started = time.perf_counter()
+        solution_keys = set()
+        attempts = 0
+
+        while len(solution_keys) < target_solutions and attempts < max_attempts:
+            if max_seconds is not None and time.perf_counter() - started >= max_seconds:
+                break
+
+            attempts += 1
+            for result in optimize_once(seed + attempts - 1):
+                if not _is_full_topology_solution(
+                    result, mask, target_error, link_tolerance
+                ):
+                    continue
+                key = _solution_key(result, compare_accuracy)
+                if key is not None:
+                    solution_keys.add(key)
+
+        elapsed = time.perf_counter() - started
+        reached_target = len(solution_keys) >= target_solutions
+        results[name] = {
+            "time_seconds": elapsed if reached_target else None,
+            "found_solutions": len(solution_keys),
+            "attempts": attempts,
+            "reached_target": reached_target,
+            "elapsed_seconds": elapsed,
+        }
+        print(
+            f"{name}: {len(solution_keys)}/{target_solutions} решений, "
+            f"{elapsed:.2f} с, запусков: {attempts}"
+        )
+
+    now_time = datetime.now().strftime("%d.%m.%Y %H-%M-%S")
+    save_path = Path(__file__).parent / "Benchmarks" / f"bm all solutions {now_time}"
+    save_path.mkdir(parents=True, exist_ok=True)
+
+    names = list(results)
+    times = [
+        results[name]["time_seconds"] if results[name]["reached_target"] else np.nan
+        for name in names
+    ]
+    fig, ax = plt.subplots(figsize=(9, 6))
+    bars = ax.bar(names, times, color=["tab:blue", "tab:orange", "tab:green"])
+    for bar, name in zip(bars, names):
+        result = results[name]
+        if result["reached_target"]:
+            ax.bar_label([bar], labels=[f"{result['time_seconds']:.2f} с"], padding=3)
+        else:
+            ax.annotate(
+                f"не найдено\n{result['found_solutions']}/{target_solutions}",
+                (bar.get_x() + bar.get_width() / 2, 0),
+                ha="center",
+                va="bottom",
+            )
+
+    ax.set_xlabel("Оптимизатор")
+    ax.set_ylabel(f"Время нахождения всех {target_solutions} решений, с")
+    ax.set_title(f"Время до {target_solutions} уникальных решений")
+    ax.grid(True, axis="y", linestyle=":")
+    plt.tight_layout()
+    figure_path = save_path / f"time_to_{target_solutions}_solutions.png"
+    fig.savefig(figure_path)
+    if show:
+        plt.show()
+    plt.close(fig)
+
+    results["figure_path"] = figure_path
+    return results

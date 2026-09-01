@@ -3,6 +3,7 @@ from dataclasses import dataclass
 from CoupledMatrix import CoupledMatrix
 from MaskMatrix import MaskMatrix
 from Optimizers.LMOptimizer import LMOptimizer
+from Optimizers.LBFGSOptimizer import LBFGSOptimizer
 from Optimizers.IsospectralFlowOptimizer import IsospectralFlowOptimizer
 from Optimizers.NevergradOptimizer import NevergradOptimizer
 from topology_examples import *
@@ -512,11 +513,15 @@ def benchmark_time_to_known_solution_count(
         seed: int = 2026,
         lm_runs: int = 1000,
         lm_max_iterations: int = 100,
+        lbfgs_runs: int = 1000,
+        lbfgs_budget: int = 1000,
+        lbfgs_learning_rate: float = 0.01,
         isoflow_matrices: int = 1000,
-        isoflow_iterations: int = 500,
+        isoflow_iterations: int = 40000,
+        isoflow_delta: float = 1e-1,
         nevergrad_budget: int = 1000,
         max_attempts: int = 100,
-        max_seconds: float | None = 60,
+        max_seconds: float | None = 3600,
         compare_accuracy: int = 2,
         target_error: float = 1e-12,
         link_tolerance: float = 1e-6,
@@ -525,10 +530,10 @@ def benchmark_time_to_known_solution_count(
     """
     Сравнивает время до нахождения ``target_solutions`` уникальных решений.
 
-    У Isoflow и Nevergrad один вызов ``optimize()`` возвращает только лучшее
-    решение, поэтому для них каждый запуск получает новый seed. LM возвращает
-    все решения своей пачки. Во всех трёх случаях применяется одна строгая
-    проверка топологии и одно правило удаления дублей.
+    LM, LBFGS и Isoflow возвращают все валидные уникальные решения своей
+    пачки. Nevergrad возвращает одно лучшее решение за попытку. Каждая новая
+    внешняя попытка получает новый seed. Проверка топологии и накопление
+    решений выполняются здесь одинаково для всех оптимизаторов.
 
     Если оптимизатор не достиг цели до ``max_attempts`` или ``max_seconds``,
     его время считается неизвестным: столбец на графике не рисуется.
@@ -554,15 +559,33 @@ def benchmark_time_to_known_solution_count(
             full_coincidences=True,
             link_tolerance=link_tolerance,
         ),
-        "Isoflow": lambda current_seed: [IsospectralFlowOptimizer(
+        "LBFGS": lambda current_seed: LBFGSOptimizer(
+            matrix=matrix,
+            mask=mask,
+            device=device,
+            runs=lbfgs_runs,
+            budget=lbfgs_budget,
+            learning_rate=lbfgs_learning_rate,
+            target_error=target_error,
+            seed=current_seed,
+        ).optimize_many(
+            compare_accuracy=compare_accuracy,
+            full_coincidences=True,
+            link_tolerance=link_tolerance,
+        ),
+        "Isoflow": lambda current_seed: IsospectralFlowOptimizer(
             matrix=matrix,
             mask=mask,
             device=device,
             seed=current_seed,
-        ).optimize(
+        ).optimize_many(
             number_of_matrices=isoflow_matrices,
             iterations=isoflow_iterations,
-        )],
+            delta=isoflow_delta,
+            target_error=target_error,
+            compare_accuracy=compare_accuracy,
+            link_tolerance=link_tolerance,
+        ),
         "Nevergrad": lambda current_seed: [NevergradOptimizer(
             matrix=matrix,
             mask=mask,
@@ -577,20 +600,34 @@ def benchmark_time_to_known_solution_count(
         started = time.perf_counter()
         solution_keys = set()
         attempts = 0
+        minimum_topology_error = np.inf
 
         while len(solution_keys) < target_solutions and attempts < max_attempts:
             if max_seconds is not None and time.perf_counter() - started >= max_seconds:
                 break
 
             attempts += 1
-            for result in optimize_once(seed + attempts - 1):
+            batch_results = optimize_once(seed + attempts - 1)
+            for result in batch_results:
+                if (
+                    result.topology_error is not None
+                    and np.isfinite(result.topology_error)
+                ):
+                    minimum_topology_error = min(
+                        minimum_topology_error,
+                        result.topology_error
+                    )
+
                 if not _is_full_topology_solution(
                     result, mask, target_error, link_tolerance
                 ):
                     continue
+
                 key = _solution_key(result, compare_accuracy)
                 if key is not None:
                     solution_keys.add(key)
+                if len(solution_keys) >= target_solutions:
+                    break
 
         elapsed = time.perf_counter() - started
         reached_target = len(solution_keys) >= target_solutions
@@ -600,10 +637,21 @@ def benchmark_time_to_known_solution_count(
             "attempts": attempts,
             "reached_target": reached_target,
             "elapsed_seconds": elapsed,
+            "minimum_topology_error": (
+                minimum_topology_error
+                if np.isfinite(minimum_topology_error)
+                else None
+            ),
         }
+        minimum_error_text = (
+            f"{minimum_topology_error:.3e}"
+            if np.isfinite(minimum_topology_error)
+            else "не вычислена"
+        )
         print(
             f"{name}: {len(solution_keys)}/{target_solutions} решений, "
-            f"{elapsed:.2f} с, запусков: {attempts}"
+            f"{elapsed:.2f} с, внешних попыток: {attempts}, "
+            f"минимальная ошибка: {minimum_error_text}"
         )
 
     now_time = datetime.now().strftime("%d.%m.%Y %H-%M-%S")
@@ -616,14 +664,32 @@ def benchmark_time_to_known_solution_count(
         for name in names
     ]
     fig, ax = plt.subplots(figsize=(9, 6))
-    bars = ax.bar(names, times, color=["tab:blue", "tab:orange", "tab:green"])
+    bars = ax.bar(
+        names,
+        times,
+        color=["tab:blue", "tab:purple", "tab:orange", "tab:green"]
+    )
     for bar, name in zip(bars, names):
         result = results[name]
         if result["reached_target"]:
-            ax.bar_label([bar], labels=[f"{result['time_seconds']:.2f} с"], padding=3)
-        else:
             ax.annotate(
-                f"не найдено\n{result['found_solutions']}/{target_solutions}",
+                f"{result['time_seconds']:.2f} с",
+                (bar.get_x() + bar.get_width() / 2, bar.get_height()),
+                xytext=(0, 3),
+                textcoords="offset points",
+                ha="center",
+                va="bottom",
+            )
+        else:
+            minimum_error = result["minimum_topology_error"]
+            minimum_error_text = (
+                f"{minimum_error:.3e}"
+                if minimum_error is not None
+                else "не вычислена"
+            )
+            ax.annotate(
+                f"не найдено\n{result['found_solutions']}/{target_solutions}\n"
+                f"min ошибка: {minimum_error_text}",
                 (bar.get_x() + bar.get_width() / 2, 0),
                 ha="center",
                 va="bottom",

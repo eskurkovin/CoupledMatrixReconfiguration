@@ -1,3 +1,5 @@
+from Optimizers.LBFGSOptimizer import LBFGSOptimizer
+from Optimizers.AdagradOptimizer import AdagradOptimizer
 from config import *
 from CoupledMatrix import CoupledMatrix
 from MaskMatrix import MaskMatrix
@@ -31,21 +33,25 @@ def main():
 	#benchmark_hystogram(matrix, mask)
 
 
+
+
 	res = benchmark_time_to_known_solution_count(
 		matrix=matrix,
 		mask=mask,
 		target_solutions=44,
 		device="cpu",
+		seed=2026,
 		lm_runs=1000,
-		lm_max_iterations=100,
+		lm_max_iterations=1000,
 		isoflow_matrices=1000,
-		isoflow_iterations=500,
+		isoflow_iterations=40000,
+		isoflow_delta=1e-1,
 		nevergrad_budget=1000,
 		max_attempts=100,
 		max_seconds=3600,
 		show=True,
 	)
-
+	return
 
 
 

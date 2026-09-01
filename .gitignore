@@ -12,9 +12,12 @@ __pycache__/
 /OldOptimizersFunctions/
 /ExportedMatrixes/
 /Benchmarks/
+/dataset/
+/png_to_gif/
 
 *.pdf
 
 /frames_to_animation.py
 /benchmark.py
+/png_to_gif.py
 
